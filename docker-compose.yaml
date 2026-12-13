@@ -3,6 +3,7 @@ services:
     build: ./backend
     volumes:
       - ./backend:/app
+      - sqlite_data:/data
     ports:
       - "8000:8000"
 
@@ -18,3 +19,4 @@ services:
 
 volumes:
   frontend_node_modules:
+  sqlite_data:
