@@ -501,6 +501,11 @@ h3 {
   gap: 22px;
 }
 
+.games-layout > .alert {
+  grid-column: 1 / -1;
+  margin-bottom: 0;
+}
+
 .game-form {
   display: flex;
   flex-direction: column;
@@ -831,4 +836,43 @@ h3 {
   .game-item {
     padding: 13px;
   }
+}
+
+.game-field .game-card-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-weight: 400;
+}
+
+.game-field .game-card-option input[type="checkbox"] {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.game-field .game-card-option > span:first-of-type {
+  flex: 0 1 auto;
+}
+
+.game-field .game-card-option .card-id {
+  margin-left: 0;
+}
+
+.game-endings .condition-option {
+  align-items: center;
+}
+
+.game-endings .condition-option input[type="checkbox"] {
+  flex: 0 0 14px;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  padding: 0;
 }

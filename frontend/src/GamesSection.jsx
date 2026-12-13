@@ -195,15 +195,20 @@ function GamesSection({ token, cards, onSessionExpired }) {
     const numPlayers = Number(gameForm.num_players)
     const endThreshold = Number(gameForm.end_threshold)
 
-    if (gameForm.character_card_ids.length < numPlayers) {
+    if (gameForm.character_card_ids.length !== numPlayers) {
       setError(
-        `Для ${numPlayers} игроков нужно выбрать минимум ${numPlayers} карточек.`,
+        `Для ${numPlayers} игроков нужно выбрать ровно ${numPlayers} карточек.`,
       )
       return
     }
 
     if (endThreshold >= numPlayers) {
       setError('Порог завершения должен быть меньше количества игроков.')
+      return
+    }
+
+    if (endings.length === 0) {
+      setError('Добавьте хотя бы одну концовку.')
       return
     }
 
@@ -455,7 +460,7 @@ function GamesSection({ token, cards, onSessionExpired }) {
               <span className="selection-count">
                 Выбрано: {gameForm.character_card_ids.length}
                 {gameForm.num_players
-                  ? ` / минимум ${gameForm.num_players}`
+                  ? ` / ${gameForm.num_players}`
                   : ''}
               </span>
             </div>
@@ -471,6 +476,11 @@ function GamesSection({ token, cards, onSessionExpired }) {
                     <input
                       type="checkbox"
                       checked={gameForm.character_card_ids.includes(card.id)}
+                      disabled={
+                        !gameForm.character_card_ids.includes(card.id) &&
+                        Number(gameForm.num_players) > 0 &&
+                        gameForm.character_card_ids.length >= Number(gameForm.num_players)
+                      }
                       onChange={(event) =>
                         toggleGameCard(card.id, event.target.checked)
                       }
@@ -483,8 +493,7 @@ function GamesSection({ token, cards, onSessionExpired }) {
             )}
 
             <p className="field-hint">
-              Можно выбрать карточек больше, чем игроков. Лишние карточки
-              будут запасными.
+              Необходимо выбрать ровно столько карточек, сколько игроков.
             </p>
           </div>
 

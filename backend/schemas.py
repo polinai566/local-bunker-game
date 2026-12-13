@@ -96,7 +96,7 @@ class GameCreate(BaseModel):
 
     character_card_ids: list[PositiveInt] = Field(min_length=1)
 
-    endings: list[GameEnding] = Field(default_factory=list)
+    endings: list[GameEnding] = Field(min_length=1)
 
     @model_validator(mode="after")
     def validate_game_settings(self):
@@ -105,9 +105,9 @@ class GameCreate(BaseModel):
                 "end_threshold должен быть меньше num_players"
             )
 
-        if len(self.character_card_ids) < self.num_players:
+        if len(self.character_card_ids) != self.num_players:
             raise ValueError(
-                "Выбрано меньше карточек, чем игроков"
+                "Количество карточек должно совпадать с количеством игроков"
             )
 
         if len(self.character_card_ids) != len(
