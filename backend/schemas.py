@@ -1,6 +1,14 @@
 from typing import Annotated
+from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PositiveInt,
+    StringConstraints,
+    model_validator,
+)
 
 
 CardLabel = Annotated[
@@ -40,3 +48,113 @@ class AdminLoginRequest(BaseModel):
 class AdminLoginResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
+
+
+GameCode = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=20),
+]
+
+GameText = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1),
+]
+
+
+class GameEnding(BaseModel):
+    text: GameText
+
+    must_include_card_ids: list[PositiveInt] = Field(default_factory=list)
+    must_exclude_card_ids: list[PositiveInt] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_card_conditions(self):
+        included = self.must_include_card_ids
+        excluded = self.must_exclude_card_ids
+
+        if len(included) != len(set(included)):
+            raise ValueError("Повторяющиеся карточки в must_include")
+
+        if len(excluded) != len(set(excluded)):
+            raise ValueError("Повторяющиеся карточки в must_exclude")
+
+        if set(included) & set(excluded):
+            raise ValueError(
+                "Карточка не может одновременно присутствовать "
+                "и отсутствовать"
+            )
+
+        return self
+
+
+class GameCreate(BaseModel):
+    code: GameCode
+    apocalypse_text: GameText
+
+    num_players: int = Field(gt=0)
+    end_threshold: int = Field(ge=0)
+
+    character_card_ids: list[PositiveInt] = Field(min_length=1)
+
+    endings: list[GameEnding] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_game_settings(self):
+        if self.end_threshold >= self.num_players:
+            raise ValueError(
+                "end_threshold должен быть меньше num_players"
+            )
+
+        if len(self.character_card_ids) < self.num_players:
+            raise ValueError(
+                "Выбрано меньше карточек, чем игроков"
+            )
+
+        if len(self.character_card_ids) != len(
+            set(self.character_card_ids)
+        ):
+            raise ValueError("Нельзя выбирать одну карточку несколько раз")
+
+        selected_ids = set(self.character_card_ids)
+
+        for ending in self.endings:
+            ending_ids = (
+                set(ending.must_include_card_ids)
+                | set(ending.must_exclude_card_ids)
+            )
+
+            if not ending_ids.issubset(selected_ids):
+                raise ValueError(
+                    "Концовка ссылается на карточку, "
+                    "не выбранную для игры"
+                )
+
+        return self
+
+
+class GameRead(BaseModel):
+    id: int
+    code: str
+    apocalypse_text: str
+
+    num_players: int
+    end_threshold: int
+
+    status: str
+    current_round: int
+    current_phase: str
+
+    character_card_ids: list[int]
+    endings: list[GameEnding]
+
+    ending_text: str | None
+
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class GameDuplicateRequest(BaseModel):
+    code: GameCode
