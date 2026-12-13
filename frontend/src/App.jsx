@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import GamesSection from './GamesSection.jsx'
 import './App.css'
 
 const TOKEN_KEY = 'adminToken'
@@ -44,6 +45,8 @@ function App() {
 
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+
+  const [activeSection, setActiveSection] = useState('cards')
 
   // Проверяем сохранённую сессию при открытии страницы.
   useEffect(() => {
@@ -179,12 +182,12 @@ function App() {
     }
   }
 
-  function expireSession() {
+  const expireSession = useCallback(() => {
     sessionStorage.removeItem(TOKEN_KEY)
     setToken(null)
     setAuthStatus('loggedOut')
     setLoginError('Сессия истекла. Войдите снова.')
-  }
+  }, [])
 
   async function handleLogout() {
     try {
@@ -365,6 +368,24 @@ function App() {
           <span>Бункер</span>
         </div>
 
+        <nav className="admin-nav">
+          <button
+            type="button"
+            className={activeSection === 'cards' ? 'active' : ''}
+            onClick={() => setActiveSection('cards')}
+          >
+            Карточки
+          </button>
+
+          <button
+            type="button"
+            className={activeSection === 'games' ? 'active' : ''}
+            onClick={() => setActiveSection('games')}
+          >
+            Игры
+          </button>
+        </nav>
+
         <div className="topbar-actions">
           <span className="admin-indicator">Администратор</span>
           <button
@@ -381,15 +402,16 @@ function App() {
         <section className="page-heading">
           <div>
             <p className="eyebrow">ПАНЕЛЬ УПРАВЛЕНИЯ</p>
-            <h1>Библиотека карточек</h1>
+            <h1>
+              {activeSection === 'cards'
+                ? 'Библиотека карточек'
+                : 'Управление играми'}
+            </h1>
             <p className="muted">
-              Создавайте и управляйте большими карточками персонажей.
+              {activeSection === 'cards'
+                ? 'Создавайте и управляйте большими карточками персонажей.'
+                : 'Создавайте игры, управляйте ими и копируйте настройки.'}
             </p>
-          </div>
-
-          <div className="card-counter">
-            <span className="counter-number">{cards.length}</span>
-            <span className="counter-label">карточек в библиотеке</span>
           </div>
         </section>
 
@@ -402,112 +424,120 @@ function App() {
           </div>
         )}
 
-        <div className="workspace-grid">
-          <section className="panel create-panel">
-            <div className="panel-heading">
-              <div>
-                <h2>Новая карточка</h2>
-                <p className="muted">
-                  Название и восемь категорий персонажа.
-                </p>
-              </div>
-            </div>
-
-            <form onSubmit={handleCreateCard} className="card-form">
-              {CARD_FIELDS.map((field, index) => (
-                <div
-                  className={`form-field ${index === 0 ? 'form-field-wide' : ''}`}
-                  key={field.name}
-                >
-                  <label htmlFor={field.name}>
-                    {field.label}
-                    {index === 0 && <span className="required-mark"></span>}
-                  </label>
-
-                  <input
-                    id={field.name}
-                    name={field.name}
-                    type="text"
-                    value={formData[field.name]}
-                    onChange={handleFormChange}
-                    placeholder={
-                      index === 0
-                        ? 'Например, Персонаж 01'
-                        : 'Введите значение'
-                    }
-                    required
-                  />
+        {activeSection === 'cards' ? (
+          <div className="workspace-grid">
+            <section className="panel create-panel">
+              <div className="panel-heading">
+                <div>
+                  <h2>Новая карточка</h2>
+                  <p className="muted">
+                    Название и восемь категорий персонажа.
+                  </p>
                 </div>
-              ))}
-
-              <button
-                type="submit"
-                className="button button-primary button-full"
-                disabled={saving}
-              >
-                {saving ? 'Сохранение...' : 'Создать карточку'}
-              </button>
-            </form>
-          </section>
-
-          <section className="panel library-panel">
-            <div className="panel-heading">
-              <div>
-                <h2>Все карточки</h2>
-                <p className="muted">
-                  Нажмите на карточку, чтобы посмотреть её содержимое.
-                </p>
               </div>
-            </div>
 
-            {cardsLoading ? (
-              <p className="empty-message">Загрузка карточек...</p>
-            ) : cards.length === 0 ? (
-              <div className="empty-state">
-                <div className="empty-icon">▤</div>
-                <h3>Библиотека пока пуста</h3>
-                <p className="muted">
-                  Создайте первую карточку с помощью формы слева.
-                </p>
-              </div>
-            ) : (
-              <div className="card-list">
-                {cards.map((card) => (
-                  <details className="character-card" key={card.id}>
-                    <summary>
-                      <span className="card-summary-title">
-                        {card.label}
-                      </span>
-                      <span className="card-id">ID: {card.id}</span>
-                    </summary>
+              <form onSubmit={handleCreateCard} className="card-form">
+                {CARD_FIELDS.map((field, index) => (
+                  <div
+                    className={`form-field ${index === 0 ? 'form-field-wide' : ''}`}
+                    key={field.name}
+                  >
+                    <label htmlFor={field.name}>
+                      {field.label}
+                      {index === 0 && <span className="required-mark"></span>}
+                    </label>
 
-                    <div className="card-details">
-                      <dl className="card-values">
-                        {CARD_FIELDS.slice(1).map((field) => (
-                          <div className="card-value" key={field.name}>
-                            <dt>{field.label}</dt>
-                            <dd>{card[field.name]}</dd>
-                          </div>
-                        ))}
-                      </dl>
-
-                      <button
-                        type="button"
-                        className="button button-danger button-small"
-                        onClick={() => handleDeleteCard(card.id)}
-                        disabled={deletingId === card.id}
-                      >
-                        {deletingId === card.id
-                          ? 'Удаление...'
-                          : 'Удалить карточку'}
-                      </button>
-                    </div>
-                  </details>
+                    <input
+                      id={field.name}
+                      name={field.name}
+                      type="text"
+                      value={formData[field.name]}
+                      onChange={handleFormChange}
+                      placeholder={
+                        index === 0
+                          ? 'Например, Персонаж 01'
+                          : 'Введите значение'
+                      }
+                      required
+                    />
+                  </div>
                 ))}
+
+                <button
+                  type="submit"
+                  className="button button-primary button-full"
+                  disabled={saving}
+                >
+                  {saving ? 'Сохранение...' : 'Создать карточку'}
+                </button>
+              </form>
+            </section>
+
+            <section className="panel library-panel">
+              <div className="panel-heading">
+                <div>
+                  <h2>Все карточки</h2>
+                  <p className="muted">
+                    Нажмите на карточку, чтобы посмотреть её содержимое.
+                  </p>
+                </div>
               </div>
-            )}
-          </section>
-        </div>
+
+              {cardsLoading ? (
+                <p className="empty-message">Загрузка карточек...</p>
+              ) : cards.length === 0 ? (
+                <div className="empty-state">
+                  <div className="empty-icon">▤</div>
+                  <h3>Библиотека пока пуста</h3>
+                  <p className="muted">
+                    Создайте первую карточку с помощью формы слева.
+                  </p>
+                </div>
+              ) : (
+                <div className="card-list">
+                  {cards.map((card) => (
+                    <details className="character-card" key={card.id}>
+                      <summary>
+                        <span className="card-summary-title">
+                          {card.label}
+                        </span>
+                        <span className="card-id">ID: {card.id}</span>
+                      </summary>
+
+                      <div className="card-details">
+                        <dl className="card-values">
+                          {CARD_FIELDS.slice(1).map((field) => (
+                            <div className="card-value" key={field.name}>
+                              <dt>{field.label}</dt>
+                              <dd>{card[field.name]}</dd>
+                            </div>
+                          ))}
+                        </dl>
+
+                        <button
+                          type="button"
+                          className="button button-danger button-small"
+                          onClick={() => handleDeleteCard(card.id)}
+                          disabled={deletingId === card.id}
+                        >
+                          {deletingId === card.id
+                            ? 'Удаление...'
+                            : 'Удалить карточку'}
+                        </button>
+                      </div>
+                    </details>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
+        ) : (
+          <GamesSection
+            token={token}
+            cards={cards}
+            onSessionExpired={expireSession}
+          />
+        )}
       </main>
     </div>
   )
