@@ -1,11 +1,13 @@
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Depends
-from sqlalchemy import text
+from fastapi import FastAPI, Depends, HTTPException, Response, status
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
 
 from database import Base, engine, get_db
-import models
+from models import CharacterCard
+from schemas import CharacterCardCreate, CharacterCardRead
 
 
 @asynccontextmanager
@@ -33,3 +35,60 @@ def database_health_check(db: Session = Depends(get_db)):
         "status": "ok",
         "database": "connected",
     }
+
+
+@app.get(
+    "/api/character-cards",
+    response_model=list[CharacterCardRead],
+)
+def get_character_cards(db: Session = Depends(get_db)):
+    return db.scalars(
+        select(CharacterCard).order_by(CharacterCard.id)
+    ).all()
+
+
+@app.post(
+    "/api/character-cards",
+    response_model=CharacterCardRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_character_card(
+    card_data: CharacterCardCreate,
+    db: Session = Depends(get_db),
+):
+    card = CharacterCard(**card_data.model_dump())
+
+    db.add(card)
+    db.commit()
+    db.refresh(card)
+
+    return card
+
+
+@app.delete(
+    "/api/character-cards/{card_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def delete_character_card(
+    card_id: int,
+    db: Session = Depends(get_db),
+):
+    card = db.get(CharacterCard, card_id)
+
+    if card is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Карточка не найдена",
+        )
+
+    try:
+        db.delete(card)
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Нельзя удалить карточку, которая используется игроком",
+        ) from exc
+
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
