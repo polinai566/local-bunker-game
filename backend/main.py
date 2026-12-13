@@ -5,13 +5,25 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 
+from auth import (
+    create_admin_session,
+    get_admin_password,
+    require_admin,
+    revoke_admin_session,
+)
 from database import Base, engine, get_db
 from models import CharacterCard
-from schemas import CharacterCardCreate, CharacterCardRead
+from schemas import (
+    AdminLoginRequest,
+    AdminLoginResponse,
+    CharacterCardCreate,
+    CharacterCardRead,
+)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    get_admin_password()
     Base.metadata.create_all(bind=engine)
     yield
 
@@ -37,11 +49,39 @@ def database_health_check(db: Session = Depends(get_db)):
     }
 
 
+@app.post("/api/admin/login", response_model=AdminLoginResponse)
+def admin_login(data: AdminLoginRequest):
+    token = create_admin_session(data.password)
+
+    return AdminLoginResponse(access_token=token)
+
+
+@app.get("/api/admin/session")
+def admin_session_check(
+    _: str = Depends(require_admin),
+):
+    return {"authenticated": True}
+
+
+@app.post(
+    "/api/admin/logout",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def admin_logout(
+    token: str = Depends(require_admin),
+):
+    revoke_admin_session(token)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @app.get(
     "/api/character-cards",
     response_model=list[CharacterCardRead],
 )
-def get_character_cards(db: Session = Depends(get_db)):
+def get_character_cards(
+    db: Session = Depends(get_db),
+    _: str = Depends(require_admin),
+):
     return db.scalars(
         select(CharacterCard).order_by(CharacterCard.id)
     ).all()
@@ -55,6 +95,7 @@ def get_character_cards(db: Session = Depends(get_db)):
 def create_character_card(
     card_data: CharacterCardCreate,
     db: Session = Depends(get_db),
+    _: str = Depends(require_admin),
 ):
     card = CharacterCard(**card_data.model_dump())
 
@@ -72,6 +113,7 @@ def create_character_card(
 def delete_character_card(
     card_id: int,
     db: Session = Depends(get_db),
+    _: str = Depends(require_admin),
 ):
     card = db.get(CharacterCard, card_id)
 

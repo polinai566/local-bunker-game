@@ -6,6 +6,8 @@ services:
       - sqlite_data:/data
     ports:
       - "8000:8000"
+    environment:
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}
 
   frontend:
     build: ./frontend

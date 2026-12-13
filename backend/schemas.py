@@ -31,3 +31,12 @@ class CharacterCardRead(CharacterCardCreate):
     id: int
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class AdminLoginRequest(BaseModel):
+    password: str
+
+
+class AdminLoginResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
