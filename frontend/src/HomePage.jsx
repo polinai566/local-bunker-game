@@ -70,7 +70,7 @@ function HomePage() {
         })
 
         const response = await fetch(
-          `/api/games/lobby?${params.toString()}`,
+          `/api/games/state?${params.toString()}`,
         )
 
         if (!response.ok) {
@@ -86,10 +86,10 @@ function HomePage() {
           throw new Error(message)
         }
 
-        const lobbyData = await response.json()
+        const gameStateData = await response.json()
 
         if (!cancelled) {
-          setLobby(lobbyData)
+          setLobby(gameStateData)
         }
       } catch (err) {
         if (!cancelled) {
@@ -117,10 +117,14 @@ function HomePage() {
     const currentGameCode = lobby.code
     const currentPlayerName = lobby.current_player_name
 
+    const gameIsFinished =
+      lobby.status === 'finished' ||
+      lobby.current_phase === 'finished'
+
     let cancelled = false
     let requestInProgress = false
 
-    async function syncLobby() {
+    async function syncGameState() {
       if (requestInProgress) {
         return
       }
@@ -128,24 +132,29 @@ function HomePage() {
       requestInProgress = true
 
       try {
-        const heartbeatResponse = await fetch('/api/games/heartbeat', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            code: currentGameCode,
-            name: currentPlayerName,
-          }),
-        })
+        if (!gameIsFinished) {
+          const heartbeatResponse = await fetch('/api/games/heartbeat', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              code: currentGameCode,
+              name: currentPlayerName,
+            }),
+          })
 
-        if (!heartbeatResponse.ok) {
-          throw new Error(
-            await getErrorMessage(
-              heartbeatResponse,
-              'Не удалось отправить heartbeat',
-            ),
-          )
+          if (
+            !heartbeatResponse.ok &&
+            heartbeatResponse.status !== 409
+          ) {
+            throw new Error(
+              await getErrorMessage(
+                heartbeatResponse,
+                'Не удалось отправить heartbeat',
+              ),
+            )
+          }
         }
 
         const params = new URLSearchParams({
@@ -153,23 +162,23 @@ function HomePage() {
           player_name: currentPlayerName,
         })
 
-        const lobbyResponse = await fetch(
-          `/api/games/lobby?${params.toString()}`,
+        const stateResponse = await fetch(
+          `/api/games/state?${params.toString()}`,
         )
 
-        if (!lobbyResponse.ok) {
+        if (!stateResponse.ok) {
           throw new Error(
             await getErrorMessage(
-              lobbyResponse,
-              'Не удалось обновить Lobby',
+              stateResponse,
+              'Не удалось обновить состояние игры',
             ),
           )
         }
 
-        const lobbyData = await lobbyResponse.json()
+        const gameStateData = await stateResponse.json()
 
         if (!cancelled) {
-          setLobby(lobbyData)
+          setLobby(gameStateData)
           setConnectionError('')
         }
       } catch {
@@ -183,15 +192,20 @@ function HomePage() {
       }
     }
 
-    syncLobby()
+    syncGameState()
 
-    const intervalId = window.setInterval(syncLobby, 3000)
+    const intervalId = window.setInterval(syncGameState, 3000)
 
     return () => {
       cancelled = true
       window.clearInterval(intervalId)
     }
-  }, [lobby?.code, lobby?.current_player_name])
+  }, [
+    lobby?.code,
+    lobby?.current_player_name,
+    lobby?.status,
+    lobby?.current_phase,
+  ])
 
   async function handleSubmit(event) {
     event.preventDefault()
@@ -239,19 +253,19 @@ function HomePage() {
         player_name: player.name,
       })
 
-      const lobbyResponse = await fetch(
-        `/api/games/lobby?${params.toString()}`,
+      const stateResponse = await fetch(
+        `/api/games/state?${params.toString()}`,
       )
 
-      if (!lobbyResponse.ok) {
+      if (!stateResponse.ok) {
         const message = await getErrorMessage(
-          lobbyResponse,
-          'Не удалось загрузить комнату ожидания',
+          stateResponse,
+          'Не удалось загрузить состояние игры',
         )
 
         if (
-          lobbyResponse.status === 404 ||
-          lobbyResponse.status === 409
+          stateResponse.status === 404 ||
+          stateResponse.status === 409
         ) {
           sessionStorage.removeItem(PLAYER_SESSION_KEY)
         }
@@ -259,9 +273,9 @@ function HomePage() {
         throw new Error(message)
       }
 
-      const lobbyData = await lobbyResponse.json()
+      const gameStateData = await stateResponse.json()
 
-      setLobby(lobbyData)
+      setLobby(gameStateData)
     } catch (err) {
       setError(err.message)
     } finally {
@@ -285,10 +299,10 @@ function HomePage() {
       {restoringSession ? (
         <main className="login-layout">
           <p className="loading-message">
-            Восстановление комнаты ожидания...
+            Восстановление подключения...
           </p>
         </main>
-      ) : lobby ? (
+      ) : lobby?.current_phase === 'lobby' ? (
         <main className="lobby-layout">
           <section className="panel lobby-panel">
             <div className="lobby-heading">
@@ -363,6 +377,36 @@ function HomePage() {
                 ? 'Ожидание подключения игроков.'
                 : 'Ожидайте начала игры.'}
             </div>
+          </section>
+        </main>
+      ) : lobby ? (
+        <main className="lobby-layout">
+          <section className="panel lobby-panel">
+            <p className="eyebrow">ИГРОВАЯ КОМНАТА</p>
+
+            <h1>
+              {lobby.current_phase === 'finished'
+                ? 'Игра завершена'
+                : 'Игра продолжается'}
+            </h1>
+
+            <p className="muted">
+              Код игры: {lobby.code}
+            </p>
+
+            <p className="muted">
+              Текущий раунд: {lobby.current_round}
+            </p>
+
+            <p className="lobby-waiting">
+              Экран этой фазы пока не реализован.
+            </p>
+
+            {connectionError && (
+              <p className="lobby-connection-warning" role="status">
+                {connectionError}
+              </p>
+            )}
           </section>
         </main>
       ) : (
