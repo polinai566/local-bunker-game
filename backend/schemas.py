@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Literal
 from datetime import datetime
 
 from pydantic import (
@@ -39,6 +39,25 @@ class CharacterCardRead(CharacterCardCreate):
     id: int
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class CharacterCardImport(CharacterCardCreate):
+    id: PositiveInt
+
+
+class CharacterCardsImport(BaseModel):
+    format: Literal["local-bunker-game.character-cards"]
+    version: Literal[1]
+    cards: list[CharacterCardImport]
+
+    @model_validator(mode="after")
+    def validate_unique_card_ids(self):
+        card_ids = [card.id for card in self.cards]
+
+        if len(card_ids) != len(set(card_ids)):
+            raise ValueError("В JSON есть повторяющиеся ID карточек")
+
+        return self
 
 
 class AdminLoginRequest(BaseModel):

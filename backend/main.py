@@ -22,6 +22,7 @@ from schemas import (
     AdminLoginResponse,
     CharacterCardCreate,
     CharacterCardRead,
+    CharacterCardsImport,
     GameCreate,
     GameRead,
     GameDuplicateRequest,
@@ -137,6 +138,83 @@ def get_character_cards(
     return db.scalars(
         select(CharacterCard).order_by(CharacterCard.id)
     ).all()
+
+
+@app.post("/api/character-cards/import")
+def import_character_cards(
+    data: CharacterCardsImport,
+    db: Session = Depends(get_db),
+    _: str = Depends(require_admin),
+):
+    imported_cards = [
+        card.model_dump()
+        for card in data.cards
+    ]
+
+    card_ids = [card["id"] for card in imported_cards]
+
+    existing_cards = (
+        db.scalars(
+            select(CharacterCard).where(
+                CharacterCard.id.in_(card_ids)
+            )
+        ).all()
+        if card_ids
+        else []
+    )
+
+    existing_by_id = {
+        card.id: card for card in existing_cards
+    }
+
+    new_cards = []
+    skipped_count = 0
+
+    for imported_card in imported_cards:
+        card_id = imported_card.pop("id")
+        existing_card = existing_by_id.get(card_id)
+
+        if existing_card is not None:
+            existing_values = {
+                field: getattr(existing_card, field)
+                for field in imported_card
+            }
+
+            if existing_values != imported_card:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=(
+                        f"Карточка с ID {card_id} уже существует, "
+                        "но её содержимое отличается."
+                    ),
+                )
+
+            skipped_count += 1
+            continue
+
+        new_cards.append(
+            CharacterCard(
+                id=card_id,
+                **imported_card,
+            )
+        )
+
+    db.add_all(new_cards)
+
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Не удалось импортировать карточки: конфликт ID.",
+        ) from exc
+
+    return {
+        "created": len(new_cards),
+        "skipped": skipped_count,
+    }
 
 
 @app.post(

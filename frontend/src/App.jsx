@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import GamesSection from './GamesSection.jsx'
 import './App.css'
 
@@ -20,10 +20,40 @@ const EMPTY_FORM = Object.fromEntries(
   CARD_FIELDS.map((field) => [field.name, '']),
 )
 
+function downloadJsonFile(filename, data) {
+  const blob = new Blob(
+    [JSON.stringify(data, null, 2)],
+    { type: 'application/json;charset=utf-8' },
+  )
+
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+
+  link.href = url
+  link.download = filename
+
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+
+  window.setTimeout(() => URL.revokeObjectURL(url), 0)
+}
+
 async function getErrorMessage(response, fallback) {
   try {
     const data = await response.json()
-    return typeof data.detail === 'string' ? data.detail : fallback
+
+    if (typeof data.detail === 'string') {
+      return data.detail
+    }
+
+    if (Array.isArray(data.detail)) {
+      return data.detail
+        .map((item) => item.msg)
+        .join('; ')
+    }
+
+    return fallback
   } catch {
     return fallback
   }
@@ -39,6 +69,8 @@ function App() {
 
   const [cards, setCards] = useState([])
   const [cardsLoading, setCardsLoading] = useState(false)
+  const [importingCards, setImportingCards] = useState(false)
+  const cardImportInputRef = useRef(null)
   const [formData, setFormData] = useState(EMPTY_FORM)
   const [saving, setSaving] = useState(false)
   const [deletingId, setDeletingId] = useState(null)
@@ -258,6 +290,109 @@ function App() {
       setSaving(false)
     }
   }
+
+function handleExportCards() {
+  downloadJsonFile(
+    'bunker-character-cards.json',
+    {
+      format: 'local-bunker-game.character-cards',
+      version: 1,
+      cards,
+    },
+  )
+}
+
+
+async function handleImportCards(event) {
+  const input = event.target
+  const file = input.files?.[0]
+
+  if (!file) return
+
+  setImportingCards(true)
+  setError('')
+  setNotice('')
+
+  try {
+    let importData
+
+    try {
+      importData = JSON.parse(await file.text())
+    } catch {
+      throw new Error('Файл содержит некорректный JSON.')
+    }
+
+    if (
+      importData?.format !== 'local-bunker-game.character-cards' ||
+      importData?.version !== 1 ||
+      !Array.isArray(importData.cards)
+    ) {
+      throw new Error(
+        'Неверный формат файла библиотеки карточек.',
+      )
+    }
+
+    const response = await fetch('/api/character-cards/import', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(importData),
+    })
+
+    if (response.status === 401) {
+      expireSession()
+      return
+    }
+
+    if (!response.ok) {
+      throw new Error(
+        await getErrorMessage(
+          response,
+          'Не удалось импортировать карточки.',
+        ),
+      )
+    }
+
+    const result = await response.json()
+
+    // Обновляем библиотеку после успешного импорта.
+    const cardsResponse = await fetch('/api/character-cards', {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    })
+
+    if (cardsResponse.status === 401) {
+      expireSession()
+      return
+    }
+
+    if (!cardsResponse.ok) {
+      throw new Error(
+        await getErrorMessage(
+          cardsResponse,
+          'Карточки импортированы, но список не удалось обновить.',
+        ),
+      )
+    }
+
+    const updatedCards = await cardsResponse.json()
+
+    setCards(updatedCards)
+
+    setNotice(
+      `Импорт завершён. Добавлено: ${result.created}. ` +
+      `Уже существовало: ${result.skipped}.`,
+    )
+  } catch (err) {
+    setError(err.message)
+  } finally {
+    input.value = ''
+    setImportingCards(false)
+  }
+}
 
   async function handleDeleteCard(cardId) {
     const confirmed = window.confirm(
@@ -489,6 +624,34 @@ function App() {
                     Нажмите на карточку, чтобы посмотреть её содержимое.
                   </p>
                 </div>
+              </div>
+
+              <div className="card-transfer-actions">
+                <button
+                  type="button"
+                  className="button button-secondary button-small"
+                  onClick={handleExportCards}
+                  disabled={cardsLoading}
+                >
+                  Скачать JSON
+                </button>
+                            
+                <button
+                  type="button"
+                  className="button button-secondary button-small"
+                  onClick={() => cardImportInputRef.current?.click()}
+                  disabled={cardsLoading || importingCards}
+                >
+                  {importingCards ? 'Загрузка...' : 'Загрузить JSON'}
+                </button>
+                            
+                <input
+                  ref={cardImportInputRef}
+                  type="file"
+                  accept=".json,application/json"
+                  hidden
+                  onChange={handleImportCards}
+                />
               </div>
 
               {cardsLoading ? (
