@@ -90,7 +90,6 @@ class LobbyPlayerRead(BaseModel):
 
 class GameLobbyRead(BaseModel):
     code: str
-    apocalypse_text: str
     num_players: int
     joined_players_count: int
     players: list[LobbyPlayerRead]

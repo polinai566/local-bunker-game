@@ -364,7 +364,6 @@ def get_game_lobby(
 
     return GameLobbyRead(
         code=game.code,
-        apocalypse_text=game.apocalypse_text,
         num_players=game.num_players,
         joined_players_count=len(regular_players),
         players=[

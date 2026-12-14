@@ -1,4 +1,7 @@
-import { useState } from 'react'
+
+import { useEffect, useState } from 'react'
+
+const PLAYER_SESSION_KEY = 'bunkerPlayerSession'
 
 async function getErrorMessage(response, fallback) {
   try {
@@ -23,9 +26,87 @@ function HomePage() {
   const [playerName, setPlayerName] = useState('')
 
   const [loading, setLoading] = useState(false)
+  const [restoringSession, setRestoringSession] = useState(true)
   const [error, setError] = useState('')
 
   const [lobby, setLobby] = useState(null)
+
+  // Восстанавливаем Lobby после перезагрузки страницы.
+  useEffect(() => {
+    let cancelled = false
+
+    async function restoreSession() {
+      const savedData = sessionStorage.getItem(PLAYER_SESSION_KEY)
+
+      if (!savedData) {
+        setRestoringSession(false)
+        return
+      }
+
+      let savedSession
+
+      try {
+        savedSession = JSON.parse(savedData)
+      } catch {
+        sessionStorage.removeItem(PLAYER_SESSION_KEY)
+        setRestoringSession(false)
+        return
+      }
+
+      if (!savedSession?.gameCode || !savedSession?.playerName) {
+        sessionStorage.removeItem(PLAYER_SESSION_KEY)
+        setRestoringSession(false)
+        return
+      }
+
+      setGameCode(savedSession.gameCode)
+      setPlayerName(savedSession.playerName)
+
+      try {
+        const params = new URLSearchParams({
+          code: savedSession.gameCode,
+          player_name: savedSession.playerName,
+        })
+
+        const response = await fetch(
+          `/api/games/lobby?${params.toString()}`,
+        )
+
+        if (!response.ok) {
+          const message = await getErrorMessage(
+            response,
+            'Не удалось восстановить подключение',
+          )
+
+          if (response.status === 404 || response.status === 409) {
+            sessionStorage.removeItem(PLAYER_SESSION_KEY)
+          }
+
+          throw new Error(message)
+        }
+
+        const lobbyData = await response.json()
+
+        if (!cancelled) {
+          setLobby(lobbyData)
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(`Не удалось восстановить подключение:\n ${err.message}`)
+        }
+      } finally {
+        if (!cancelled) {
+          setRestoringSession(false)
+        }
+      }
+    }
+
+    restoreSession()
+
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   async function handleSubmit(event) {
     event.preventDefault()
@@ -33,8 +114,10 @@ function HomePage() {
     setError('')
     setLoading(true)
 
+    // Начинаем новое подключение.
+    sessionStorage.removeItem(PLAYER_SESSION_KEY)
+
     try {
-      // Подключаем игрока к игре
       const joinResponse = await fetch('/api/games/join', {
         method: 'POST',
         headers: {
@@ -57,7 +140,15 @@ function HomePage() {
 
       const player = await joinResponse.json()
 
-      // Получаем безопасное состояние Lobby
+      // Сохраняем подключение сразу после успешного входа.
+      sessionStorage.setItem(
+        PLAYER_SESSION_KEY,
+        JSON.stringify({
+          gameCode: player.game_code,
+          playerName: player.name,
+        }),
+      )
+
       const params = new URLSearchParams({
         code: player.game_code,
         player_name: player.name,
@@ -68,12 +159,19 @@ function HomePage() {
       )
 
       if (!lobbyResponse.ok) {
-        throw new Error(
-          await getErrorMessage(
-            lobbyResponse,
-            'Не удалось загрузить комнату ожидания',
-          ),
+        const message = await getErrorMessage(
+          lobbyResponse,
+          'Не удалось загрузить комнату ожидания',
         )
+
+        if (
+          lobbyResponse.status === 404 ||
+          lobbyResponse.status === 409
+        ) {
+          sessionStorage.removeItem(PLAYER_SESSION_KEY)
+        }
+
+        throw new Error(message)
       }
 
       const lobbyData = await lobbyResponse.json()
@@ -99,7 +197,13 @@ function HomePage() {
         </a>
       </header>
 
-      {lobby ? (
+      {restoringSession ? (
+        <main className="login-layout">
+          <p className="loading-message">
+            Восстановление комнаты ожидания...
+          </p>
+        </main>
+      ) : lobby ? (
         <main className="lobby-layout">
           <section className="panel lobby-panel">
             <div className="lobby-heading">
@@ -122,13 +226,6 @@ function HomePage() {
                 <strong>{lobby.code}</strong>
               </div>
             </div>
-
-            <section className="lobby-apocalypse">
-              <p className="eyebrow">АПОКАЛИПСИС</p>
-              <p className="lobby-apocalypse-text">
-                {lobby.apocalypse_text}
-              </p>
-            </section>
 
             <section>
               <div className="lobby-section-heading">
