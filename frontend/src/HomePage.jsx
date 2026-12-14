@@ -32,6 +32,29 @@ function HomePage() {
   const [lobby, setLobby] = useState(null)
   const [connectionError, setConnectionError] = useState('')
 
+  const [currentPlayerOnline, setCurrentPlayerOnline] = useState(false)
+  const [startingGame, setStartingGame] = useState(false)
+  const [gameActionError, setGameActionError] = useState('')
+
+  const onlinePlayersCount = lobby
+    ? lobby.players.filter((player) => player.is_online).length
+    : 0
+
+  const allPlayersOnline = Boolean(
+    lobby &&
+    lobby.joined_players_count === lobby.num_players &&
+    lobby.players.length === lobby.num_players &&
+    onlinePlayersCount === lobby.num_players
+  )
+
+  const canStartGame = Boolean(
+    lobby?.current_player_is_host &&
+    allPlayersOnline &&
+    currentPlayerOnline &&
+    !connectionError &&
+    !startingGame
+  )
+
   // Восстанавливаем Lobby после перезагрузки страницы.
   useEffect(() => {
     let cancelled = false
@@ -155,6 +178,10 @@ function HomePage() {
               ),
             )
           }
+
+          if (!cancelled) {
+            setCurrentPlayerOnline(heartbeatResponse.ok)
+          }
         }
 
         const params = new URLSearchParams({
@@ -183,6 +210,7 @@ function HomePage() {
         }
       } catch {
         if (!cancelled) {
+          setCurrentPlayerOnline(false)
           setConnectionError(
             'Нет связи с сервером. Повторяем попытку подключения...',
           )
@@ -206,6 +234,65 @@ function HomePage() {
     lobby?.status,
     lobby?.current_phase,
   ])
+
+  async function handleStartGame() {
+    if (!lobby?.current_player_is_host || startingGame) {
+      return
+    }
+
+    setStartingGame(true)
+    setGameActionError('')
+
+    try {
+      const startResponse = await fetch('/api/games/start', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          code: lobby.code,
+          name: lobby.current_player_name,
+        }),
+      })
+
+      if (!startResponse.ok) {
+        throw new Error(
+          await getErrorMessage(
+            startResponse,
+            'Не удалось начать игру',
+          ),
+        )
+      }
+
+      // Сразу получаем новое состояние после начала игры.
+      const params = new URLSearchParams({
+        code: lobby.code,
+        player_name: lobby.current_player_name,
+      })
+
+      const stateResponse = await fetch(
+        `/api/games/state?${params.toString()}`,
+      )
+
+      if (!stateResponse.ok) {
+        throw new Error(
+          await getErrorMessage(
+            stateResponse,
+            'Не удалось обновить состояние игры',
+          ),
+        )
+      }
+
+      const gameStateData = await stateResponse.json()
+
+      setLobby(gameStateData)
+      setConnectionError('')
+    } catch (err) {
+      setGameActionError(err.message)
+    } finally {
+      setStartingGame(false)
+    }
+  }
 
   async function handleSubmit(event) {
     event.preventDefault()
@@ -326,6 +413,16 @@ function HomePage() {
               </div>
             </div>
 
+            {lobby.current_player_is_host && (
+              <section>
+                <h2>Описание апокалипсиса</h2>
+
+                <div className="game-description">
+                  <p>{lobby.apocalypse_text}</p>
+                </div>
+              </section>
+            )}
+
             <section>
               <div className="lobby-section-heading">
                 <h2>Участники</h2>
@@ -372,10 +469,94 @@ function HomePage() {
               </p>
             )}
 
+            {lobby.current_player_is_host ? (
+              <>
+                <div className="lobby-waiting">
+                  Игроки подключились: {lobby.joined_players_count} / {lobby.num_players}
+                  <br />
+                  Игроки в сети: {onlinePlayersCount} / {lobby.num_players}
+                  <br />
+                  Ведущий: {currentPlayerOnline ? 'В сети' : 'Не в сети'}
+                </div>
+
+                {gameActionError && (
+                  <div className="alert alert-error" role="alert">
+                    {gameActionError}
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  className="button button-primary button-full"
+                  onClick={handleStartGame}
+                  disabled={!canStartGame}
+                >
+                  {startingGame ? 'Начинаем игру...' : 'Начать игру'}
+                </button>
+
+                {!canStartGame && !startingGame && (
+                  <p className="field-hint">
+                    {connectionError
+                      ? 'Нет связи с сервером. Начало игры временно недоступно.'
+                      : lobby.joined_players_count !== lobby.num_players
+                        ? 'Дождитесь подключения всех игроков.'
+                        : !allPlayersOnline
+                          ? 'Все игроки должны находиться в сети.'
+                          : !currentPlayerOnline
+                            ? 'Ожидаем подтверждения присутствия ведущего.'
+                            : 'Начать игру пока невозможно.'}
+                  </p>
+                )}
+              </>
+            ) : (
+              <div className="lobby-waiting">
+                Ожидайте начала игры.
+              </div>
+            )}
+          </section>
+        </main>
+      ) : lobby?.current_phase === 'apocalypse' ? (
+        <main className="lobby-layout">
+          <section className="panel lobby-panel">
+            <div className="lobby-heading">
+              <div>
+                <p className="eyebrow">ИГРОВАЯ КОМНАТА</p>
+
+                <h1>Апокалипсис</h1>
+
+                <p className="muted">
+                  {lobby.current_player_is_host
+                    ? 'Вы вошли как ведущий.'
+                    : `Вы вошли как ${lobby.current_player_name}.`}
+                </p>
+              </div>
+
+              <div className="lobby-code">
+                <span>Код игры</span>
+                <strong>{lobby.code}</strong>
+              </div>
+            </div>
+
+            <section>
+              <h2>Описание апокалипсиса</h2>
+
+              <div className="game-description">
+                <p>
+                  {lobby.apocalypse_text ||
+                    'Описание апокалипсиса пока недоступно.'}
+                </p>
+              </div>
+            </section>
+
+            {connectionError && (
+              <p className="lobby-connection-warning" role="status">
+                {connectionError}
+              </p>
+            )}
+
             <div className="lobby-waiting">
-              {lobby.current_player_is_host
-                ? 'Ожидание подключения игроков.'
-                : 'Ожидайте начала игры.'}
+              Ознакомьтесь с описанием апокалипсиса.
+              Ожидайте следующего этапа игры.
             </div>
           </section>
         </main>
