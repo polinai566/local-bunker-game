@@ -3,6 +3,44 @@ import { useEffect, useState } from 'react'
 
 const PLAYER_SESSION_KEY = 'bunkerPlayerSession'
 
+const CHARACTER_FIELDS = [
+  { key: 'biology', label: 'Биология' },
+  { key: 'profession', label: 'Профессия' },
+  { key: 'physical_health', label: 'Физическое здоровье' },
+  { key: 'mental_health', label: 'Психологическое здоровье' },
+  { key: 'character', label: 'Характер' },
+  { key: 'baggage', label: 'Багаж' },
+  { key: 'hobby', label: 'Хобби' },
+  { key: 'extra', label: 'Дополнительная информация' },
+]
+
+function CharacterCardFields({ card }) {
+  return (
+    <dl className="card-values">
+      {CHARACTER_FIELDS.map((field) => (
+        <div className="card-value" key={field.key}>
+          <dt>{field.label}</dt>
+          <dd>{card[field.key]}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+function ApocalypseDetails({ text }) {
+  if (!text) return null
+
+  return (
+    <details className="game-details">
+      <summary>Описание апокалипсиса</summary>
+
+      <div className="game-description">
+        <p>{text}</p>
+      </div>
+    </details>
+  )
+}
+
 async function getErrorMessage(response, fallback) {
   try {
     const data = await response.json()
@@ -35,6 +73,9 @@ function HomePage() {
   const [currentPlayerOnline, setCurrentPlayerOnline] = useState(false)
   const [startingGame, setStartingGame] = useState(false)
   const [gameActionError, setGameActionError] = useState('')
+
+  const [assigningCharacters, setAssigningCharacters] = useState(false)
+  const [startingReveal, setStartingReveal] = useState(false)
 
   const onlinePlayersCount = lobby
     ? lobby.players.filter((player) => player.is_online).length
@@ -147,6 +188,7 @@ function HomePage() {
     let cancelled = false
     let requestInProgress = false
 
+
     async function syncGameState() {
       if (requestInProgress) {
         return
@@ -235,6 +277,7 @@ function HomePage() {
     lobby?.current_phase,
   ])
 
+
   async function handleStartGame() {
     if (!lobby?.current_player_is_host || startingGame) {
       return
@@ -292,6 +335,84 @@ function HomePage() {
     } finally {
       setStartingGame(false)
     }
+  }
+
+
+  async function handleHostPhaseAction(
+    endpoint,
+    fallback,
+    setLoading,
+  ) {
+    if (!lobby?.current_player_is_host) {
+      return
+    }
+
+    setLoading(true)
+    setGameActionError('')
+
+    try {
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          code: lobby.code,
+          name: lobby.current_player_name,
+        }),
+      })
+
+      if (!response.ok) {
+        throw new Error(
+          await getErrorMessage(response, fallback),
+        )
+      }
+
+      const params = new URLSearchParams({
+        code: lobby.code,
+        player_name: lobby.current_player_name,
+      })
+
+      const stateResponse = await fetch(
+        `/api/games/state?${params.toString()}`,
+      )
+
+      if (!stateResponse.ok) {
+        throw new Error(
+          await getErrorMessage(
+            stateResponse,
+            'Не удалось обновить состояние игры',
+          ),
+        )
+      }
+
+      const gameStateData = await stateResponse.json()
+
+      setLobby(gameStateData)
+      setConnectionError('')
+    } catch (err) {
+      setGameActionError(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+
+  function handleAssignCharacters() {
+    return handleHostPhaseAction(
+      '/api/games/assign-characters',
+      'Не удалось распределить карточки',
+      setAssigningCharacters,
+    )
+  }
+
+
+  function handleStartReveal() {
+    return handleHostPhaseAction(
+      '/api/games/start-reveal',
+      'Не удалось начать раскрытие карточек',
+      setStartingReveal,
+    )
   }
 
   async function handleSubmit(event) {
@@ -554,10 +675,178 @@ function HomePage() {
               </p>
             )}
 
-            <div className="lobby-waiting">
-              Ознакомьтесь с описанием апокалипсиса.
-              Ожидайте следующего этапа игры.
+            {lobby.current_player_is_host ? (
+              <>
+                <div className="lobby-waiting">
+                  Когда участники ознакомятся с апокалипсисом,
+                  распределите карточки персонажей.
+                </div>
+
+                {gameActionError && (
+                  <div className="alert alert-error" role="alert">
+                    {gameActionError}
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  className="button button-primary button-full"
+                  onClick={handleAssignCharacters}
+                  disabled={assigningCharacters}
+                >
+                  {assigningCharacters
+                    ? 'Распределяем карточки...'
+                    : 'Раздать карточки'}
+                </button>
+              </>
+            ) : (
+              <div className="lobby-waiting">
+                Ознакомьтесь с описанием апокалипсиса.
+                Ожидайте, пока ведущий распределит персонажей.
+              </div>
+            )}
+          </section>
+        </main>
+      ) : lobby?.current_phase === 'character_intro' ? (
+        <main className="lobby-layout">
+          <section className="panel lobby-panel">
+            <div className="lobby-heading">
+              <div>
+                <p className="eyebrow">ИГРОВАЯ КОМНАТА</p>
+
+                <h1>Знакомство с персонажем</h1>
+
+                <p className="muted">
+                  {lobby.current_player_is_host
+                    ? 'Вы вошли как ведущий.'
+                    : `Вы вошли как ${lobby.current_player_name}.`}
+                </p>
+              </div>
+
+              <div className="lobby-code">
+                <span>Код игры</span>
+                <strong>{lobby.code}</strong>
+              </div>
             </div>
+
+            <ApocalypseDetails text={lobby.apocalypse_text} />
+
+            {lobby.current_player_is_host ? (
+              <section>
+                <h2>Карточки персонажей</h2>
+
+                <div className="card-list">
+                  {(lobby.character_assignments || []).map(
+                    (assignment) => (
+                      <details
+                        className="character-card"
+                        key={assignment.player_name}
+                      >
+                        <summary>
+                          <span className="card-summary-title">
+                            {assignment.player_name}
+                            {' — '}
+                            {assignment.character_card.label}
+                          </span>
+                        </summary>
+
+                        <div className="card-details">
+                          <CharacterCardFields
+                            card={assignment.character_card}
+                          />
+                        </div>
+                      </details>
+                    ),
+                  )}
+                </div>
+              </section>
+            ) : (
+              <section>
+                <h2>Ваш персонаж</h2>
+
+                {lobby.character_card ? (
+                  <>
+                    <h3>
+                      {lobby.character_card.label}
+                    </h3>
+
+                    <CharacterCardFields
+                      card={lobby.character_card}
+                    />
+                  </>
+                ) : (
+                  <p className="muted">
+                    Ваша карточка пока недоступна.
+                  </p>
+                )}
+              </section>
+            )}
+
+            <section>
+              <h2>Персонажи участников</h2>
+
+              <ul className="lobby-player-list">
+                {lobby.players.map((player) => (
+                  <li
+                    className="lobby-player"
+                    key={player.name}
+                  >
+                    <div className="lobby-player-name">
+                      <span>{player.name}</span>
+
+                      {player.name === lobby.current_player_name && (
+                        <span className="lobby-you">
+                          Вы
+                        </span>
+                      )}
+                    </div>
+
+                    <strong>
+                      {player.character_card_label || 'Не назначен'}
+                    </strong>
+                  </li>
+                ))}
+              </ul>
+            </section>
+
+            {connectionError && (
+              <p
+                className="lobby-connection-warning"
+                role="status"
+              >
+                {connectionError}
+              </p>
+            )}
+
+            {lobby.current_player_is_host ? (
+              <>
+                <div className="lobby-waiting">
+                  Участники могут ознакомиться со своими персонажами.
+                  Когда все будут готовы, начните первый раунд.
+                </div>
+
+                {gameActionError && (
+                  <div className="alert alert-error" role="alert">
+                    {gameActionError}
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  className="button button-primary button-full"
+                  onClick={handleStartReveal}
+                  disabled={startingReveal}
+                >
+                  {startingReveal
+                    ? 'Начинаем раскрытие...'
+                    : 'Начать раскрытие'}
+                </button>
+              </>
+            ) : (
+              <div className="lobby-waiting">
+                Изучите свою карточку.
+              </div>
+            )}
           </section>
         </main>
       ) : lobby ? (
@@ -578,6 +867,8 @@ function HomePage() {
             <p className="muted">
               Текущий раунд: {lobby.current_round}
             </p>
+
+            <ApocalypseDetails text={lobby.apocalypse_text} />
 
             <p className="lobby-waiting">
               Экран этой фазы пока не реализован.

@@ -28,13 +28,13 @@ class CharacterCard(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     label: Mapped[str] = mapped_column(String(100), nullable=False)
 
-    gender: Mapped[str] = mapped_column(Text, nullable=False)
-    age: Mapped[str] = mapped_column(Text, nullable=False)
+    biology: Mapped[str] = mapped_column(Text, nullable=False)
     profession: Mapped[str] = mapped_column(Text, nullable=False)
     physical_health: Mapped[str] = mapped_column(Text, nullable=False)
     mental_health: Mapped[str] = mapped_column(Text, nullable=False)
     character: Mapped[str] = mapped_column(Text, nullable=False)
     baggage: Mapped[str] = mapped_column(Text, nullable=False)
+    hobby: Mapped[str] = mapped_column(Text, nullable=False)
     extra: Mapped[str] = mapped_column(Text, nullable=False)
 
 
@@ -47,7 +47,7 @@ class Game(Base):
             name="ck_games_status",
         ),
         CheckConstraint(
-            "current_phase IN ('lobby', 'apocalypse', 'reveal', 'voting', 'finished')",
+            "current_phase IN ('lobby', 'apocalypse', 'character_intro', 'reveal', 'voting', 'finished')",
             name="ck_games_current_phase",
         ),
         CheckConstraint("num_players > 0", name="ck_games_num_players"),

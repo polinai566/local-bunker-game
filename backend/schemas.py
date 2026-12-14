@@ -1,4 +1,4 @@
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from datetime import datetime
 
 from pydantic import (
@@ -25,6 +25,26 @@ CardText = Annotated[
 class CharacterCardCreate(BaseModel):
     label: CardLabel
 
+    biology: CardText
+    profession: CardText
+    physical_health: CardText
+    mental_health: CardText
+    character: CardText
+    baggage: CardText
+    hobby: CardText
+    extra: CardText
+
+
+class CharacterCardRead(CharacterCardCreate):
+    id: int
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class CharacterCardImportV1(BaseModel):
+    id: PositiveInt
+    label: CardLabel
+
     gender: CardText
     age: CardText
     profession: CardText
@@ -35,27 +55,39 @@ class CharacterCardCreate(BaseModel):
     extra: CardText
 
 
-class CharacterCardRead(CharacterCardCreate):
-    id: int
-
-    model_config = ConfigDict(from_attributes=True)
-
-
-class CharacterCardImport(CharacterCardCreate):
+class CharacterCardImportV2(CharacterCardCreate):
     id: PositiveInt
 
 
 class CharacterCardsImport(BaseModel):
     format: Literal["local-bunker-game.character-cards"]
-    version: Literal[1]
-    cards: list[CharacterCardImport]
+    version: Literal[1, 2]
+    cards: list[dict[str, Any]]
 
     @model_validator(mode="after")
-    def validate_unique_card_ids(self):
-        card_ids = [card.id for card in self.cards]
+    def validate_cards(self):
+        import_schema = (
+            CharacterCardImportV1
+            if self.version == 1
+            else CharacterCardImportV2
+        )
+
+        validated_cards = [
+            import_schema.model_validate(card)
+            for card in self.cards
+        ]
+
+        card_ids = [card.id for card in validated_cards]
 
         if len(card_ids) != len(set(card_ids)):
-            raise ValueError("В JSON есть повторяющиеся ID карточек")
+            raise ValueError(
+                "В JSON есть повторяющиеся ID карточек"
+            )
+
+        self.cards = [
+            card.model_dump()
+            for card in validated_cards
+        ]
 
         return self
 
@@ -106,6 +138,12 @@ class GameJoinResponse(BaseModel):
 class LobbyPlayerRead(BaseModel):
     name: str
     is_online: bool
+    character_card_label: str | None = None 
+
+
+class PlayerCharacterCardRead(BaseModel):
+    player_name: str
+    character_card: CharacterCardRead
 
 
 class GameLobbyRead(BaseModel):
@@ -122,6 +160,10 @@ class GameStateRead(GameLobbyRead):
     current_phase: str
     current_round: int
     apocalypse_text: str | None = None
+
+    character_card: CharacterCardRead | None = None
+
+    character_assignments: list[PlayerCharacterCardRead] | None = None
 
 
 class GameEnding(BaseModel):

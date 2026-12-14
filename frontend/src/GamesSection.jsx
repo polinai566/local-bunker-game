@@ -17,6 +17,7 @@ const STATUS_LABELS = {
 const PHASE_LABELS = {
   lobby: 'Комната ожидания',
   apocalypse: 'Апокалипсис',
+  character_intro: 'Ознакомление с персонажем',
   reveal: 'Раскрытие карточек',
   voting: 'Голосование',
   finished: 'Завершена',

@@ -1,4 +1,5 @@
 import time
+import random
 
 from contextlib import asynccontextmanager
 from copy import deepcopy
@@ -29,6 +30,7 @@ from schemas import (
     GameJoinRequest,
     GameJoinResponse,
     LobbyPlayerRead,
+    PlayerCharacterCardRead,
     GameLobbyRead,
     GameStateRead,
 )
@@ -146,12 +148,44 @@ def import_character_cards(
     db: Session = Depends(get_db),
     _: str = Depends(require_admin),
 ):
-    imported_cards = [
-        card.model_dump()
-        for card in data.cards
-    ]
+    normalized_cards = []
 
-    card_ids = [card["id"] for card in imported_cards]
+    for imported_card in data.cards:
+        card_id = imported_card["id"]
+
+        if data.version == 1:
+            biology_parts = [
+                imported_card["gender"].strip(),
+                imported_card["age"].strip(),
+            ]
+
+            biology = ", ".join(
+                part for part in biology_parts if part
+            )
+
+            card_values = {
+                "label": imported_card["label"],
+                "biology": biology,
+                "profession": imported_card["profession"],
+                "physical_health": imported_card["physical_health"],
+                "mental_health": imported_card["mental_health"],
+                "character": imported_card["character"],
+                "baggage": imported_card["baggage"],
+                "hobby": "Не указано",
+                "extra": imported_card["extra"],
+            }
+        else:
+            card_values = {
+                key: value
+                for key, value in imported_card.items()
+                if key != "id"
+            }
+
+        normalized_cards.append((card_id, card_values))
+
+    card_ids = [
+        card_id for card_id, _ in normalized_cards
+    ]
 
     existing_cards = (
         db.scalars(
@@ -170,17 +204,16 @@ def import_character_cards(
     new_cards = []
     skipped_count = 0
 
-    for imported_card in imported_cards:
-        card_id = imported_card.pop("id")
+    for card_id, card_values in normalized_cards:
         existing_card = existing_by_id.get(card_id)
 
         if existing_card is not None:
             existing_values = {
                 field: getattr(existing_card, field)
-                for field in imported_card
+                for field in card_values
             }
 
-            if existing_values != imported_card:
+            if existing_values != card_values:
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
                     detail=(
@@ -195,7 +228,7 @@ def import_character_cards(
         new_cards.append(
             CharacterCard(
                 id=card_id,
-                **imported_card,
+                **card_values,
             )
         )
 
@@ -215,7 +248,6 @@ def import_character_cards(
         "created": len(new_cards),
         "skipped": skipped_count,
     }
-
 
 @app.post(
     "/api/character-cards",
@@ -567,6 +599,204 @@ def start_game(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+@app.post(
+    "/api/games/assign-characters",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def assign_characters(
+    data: GameJoinRequest,
+    db: Session = Depends(get_db),
+):
+    normalized_code = data.code.strip().upper()
+    normalized_name = data.name.strip().casefold()
+
+    with join_lock:
+        game = db.scalar(
+            select(Game).where(Game.code == normalized_code)
+        )
+
+        if game is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Игра не найдена",
+            )
+
+        if game.status != "active":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Игра не активна",
+            )
+
+        if game.current_phase != "apocalypse":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Распределить карточки можно только после Apocalypse",
+            )
+
+        players = db.scalars(
+            select(Player)
+            .where(Player.game_id == game.id)
+            .order_by(Player.id)
+        ).all()
+
+        current_player = next(
+            (
+                player for player in players
+                if player.name.casefold() == normalized_name
+            ),
+            None,
+        )
+
+        if current_player is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Игрок не найден",
+            )
+
+        if not current_player.is_host:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Только ведущий может распределить карточки",
+            )
+
+        regular_players = [
+            player for player in players if not player.is_host
+        ]
+
+        if len(regular_players) != game.num_players:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Количество игроков не совпадает с настройками игры",
+            )
+
+        card_ids = list(game.character_card_ids or [])
+
+        if (
+            len(card_ids) != game.num_players
+            or len(set(card_ids)) != game.num_players
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Некорректный список карточек игры",
+            )
+
+        existing_card_ids = set(
+            db.scalars(
+                select(CharacterCard.id).where(
+                    CharacterCard.id.in_(card_ids)
+                )
+            ).all()
+        )
+
+        if existing_card_ids != set(card_ids):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Некоторые выбранные карточки больше не существуют",
+            )
+
+        random.shuffle(card_ids)
+
+        for player, card_id in zip(regular_players, card_ids):
+            player.character_card_id = card_id
+            player.revealed_indices = []
+
+        game.current_phase = "character_intro"
+
+        db.commit()
+
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@app.post(
+    "/api/games/start-reveal",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def start_reveal(
+    data: GameJoinRequest,
+    db: Session = Depends(get_db),
+):
+    normalized_code = data.code.strip().upper()
+    normalized_name = data.name.strip().casefold()
+
+    with join_lock:
+        game = db.scalar(
+            select(Game).where(Game.code == normalized_code)
+        )
+
+        if game is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Игра не найдена",
+            )
+
+        if game.status != "active":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Игра не активна",
+            )
+
+        if game.current_phase != "character_intro":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Начать Reveal можно только после ознакомления с персонажами",
+            )
+
+        players = db.scalars(
+            select(Player)
+            .where(Player.game_id == game.id)
+            .order_by(Player.id)
+        ).all()
+
+        current_player = next(
+            (
+                player for player in players
+                if player.name.casefold() == normalized_name
+            ),
+            None,
+        )
+
+        if current_player is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Игрок не найден",
+            )
+
+        if not current_player.is_host:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Только ведущий может начать Reveal",
+            )
+
+        regular_players = [
+            player for player in players if not player.is_host
+        ]
+
+        assigned_card_ids = [
+            player.character_card_id
+            for player in regular_players
+        ]
+
+        if (
+            len(regular_players) != game.num_players
+            or any(card_id is None for card_id in assigned_card_ids)
+            or len(set(assigned_card_ids)) != game.num_players
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Не всем игрокам назначены уникальные карточки",
+            )
+
+        game.current_phase = "reveal"
+        game.current_round = 1
+
+        for player in regular_players:
+            player.revealed_indices = []
+
+        db.commit()
+
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @app.get(
     "/api/games/state",
     response_model=GameStateRead,
@@ -631,6 +861,14 @@ def get_game_state(
         current_player.is_host or game.started_at is not None
     )
 
+    all_cards_assigned = (
+        len(regular_players) == game.num_players
+        and all(
+            player.character_card is not None
+            for player in regular_players
+        )
+    )
+
     return GameStateRead(
         code=game.code,
         status=game.status,
@@ -638,17 +876,45 @@ def get_game_state(
         current_round=game.current_round,
         num_players=game.num_players,
         joined_players_count=len(regular_players),
+
         players=[
             LobbyPlayerRead(
                 name=player.name,
                 is_online=player.id in online_player_ids,
+
+                character_card_label=(
+                    player.character_card.label
+                    if all_cards_assigned
+                    and player.character_card is not None
+                    else None
+                ),
             )
             for player in regular_players
         ],
+
         current_player_name=current_player.name,
         current_player_is_host=current_player.is_host,
+
         apocalypse_text=(
             game.apocalypse_text if can_see_apocalypse else None
+        ),
+
+        character_card=(
+            current_player.character_card
+            if all_cards_assigned and not current_player.is_host
+            else None
+        ),
+
+        character_assignments=(
+            [
+                PlayerCharacterCardRead(
+                    player_name=player.name,
+                    character_card=player.character_card,
+                )
+                for player in regular_players
+            ]
+            if all_cards_assigned and current_player.is_host
+            else None
         ),
     )
 

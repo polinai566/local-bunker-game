@@ -6,13 +6,13 @@ const TOKEN_KEY = 'adminToken'
 
 const CARD_FIELDS = [
   { name: 'label', label: 'Название карточки' },
-  { name: 'gender', label: 'Пол' },
-  { name: 'age', label: 'Возраст' },
+  { name: 'biology', label: 'Биология' },
   { name: 'profession', label: 'Профессия' },
   { name: 'physical_health', label: 'Физическое здоровье' },
   { name: 'mental_health', label: 'Психологическое здоровье' },
   { name: 'character', label: 'Характер' },
   { name: 'baggage', label: 'Багаж' },
+  { name: 'hobby', label: 'Хобби' },
   { name: 'extra', label: 'Дополнительная информация' },
 ]
 
@@ -296,7 +296,7 @@ function handleExportCards() {
     'bunker-character-cards.json',
     {
       format: 'local-bunker-game.character-cards',
-      version: 1,
+      version: 2,
       cards,
     },
   )
@@ -324,7 +324,7 @@ async function handleImportCards(event) {
 
     if (
       importData?.format !== 'local-bunker-game.character-cards' ||
-      importData?.version !== 1 ||
+      ![1, 2].includes(importData?.version) ||
       !Array.isArray(importData.cards)
     ) {
       throw new Error(
@@ -635,7 +635,7 @@ async function handleImportCards(event) {
                 >
                   Скачать JSON
                 </button>
-                            
+
                 <button
                   type="button"
                   className="button button-secondary button-small"
@@ -644,7 +644,7 @@ async function handleImportCards(event) {
                 >
                   {importingCards ? 'Загрузка...' : 'Загрузить JSON'}
                 </button>
-                            
+
                 <input
                   ref={cardImportInputRef}
                   type="file"
