@@ -30,6 +30,7 @@ function HomePage() {
   const [error, setError] = useState('')
 
   const [lobby, setLobby] = useState(null)
+  const [connectionError, setConnectionError] = useState('')
 
   // Восстанавливаем Lobby после перезагрузки страницы.
   useEffect(() => {
@@ -107,6 +108,90 @@ function HomePage() {
       cancelled = true
     }
   }, [])
+
+  useEffect(() => {
+    if (!lobby?.code || !lobby?.current_player_name) {
+      return
+    }
+
+    const currentGameCode = lobby.code
+    const currentPlayerName = lobby.current_player_name
+
+    let cancelled = false
+    let requestInProgress = false
+
+    async function syncLobby() {
+      if (requestInProgress) {
+        return
+      }
+
+      requestInProgress = true
+
+      try {
+        const heartbeatResponse = await fetch('/api/games/heartbeat', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            code: currentGameCode,
+            name: currentPlayerName,
+          }),
+        })
+
+        if (!heartbeatResponse.ok) {
+          throw new Error(
+            await getErrorMessage(
+              heartbeatResponse,
+              'Не удалось отправить heartbeat',
+            ),
+          )
+        }
+
+        const params = new URLSearchParams({
+          code: currentGameCode,
+          player_name: currentPlayerName,
+        })
+
+        const lobbyResponse = await fetch(
+          `/api/games/lobby?${params.toString()}`,
+        )
+
+        if (!lobbyResponse.ok) {
+          throw new Error(
+            await getErrorMessage(
+              lobbyResponse,
+              'Не удалось обновить Lobby',
+            ),
+          )
+        }
+
+        const lobbyData = await lobbyResponse.json()
+
+        if (!cancelled) {
+          setLobby(lobbyData)
+          setConnectionError('')
+        }
+      } catch {
+        if (!cancelled) {
+          setConnectionError(
+            'Нет связи с сервером. Повторяем попытку подключения...',
+          )
+        }
+      } finally {
+        requestInProgress = false
+      }
+    }
+
+    syncLobby()
+
+    const intervalId = window.setInterval(syncLobby, 3000)
+
+    return () => {
+      cancelled = true
+      window.clearInterval(intervalId)
+    }
+  }, [lobby?.code, lobby?.current_player_name])
 
   async function handleSubmit(event) {
     event.preventDefault()
@@ -246,16 +331,32 @@ function HomePage() {
                       className="lobby-player"
                       key={player.name}
                     >
-                      <span>{player.name}</span>
+                      <div className="lobby-player-name">
+                        <span>{player.name}</span>
 
-                      {player.name === lobby.current_player_name && (
-                        <span className="lobby-you">Вы</span>
-                      )}
+                        {player.name === lobby.current_player_name && (
+                          <span className="lobby-you">Вы</span>
+                        )}
+                      </div>
+
+                      <span
+                        className={`lobby-presence ${
+                          player.is_online ? 'is-online' : ''
+                        }`}
+                      >
+                        {player.is_online ? 'В сети' : 'Не в сети'}
+                      </span>
                     </li>
                   ))}
                 </ul>
               )}
             </section>
+
+            {connectionError && (
+              <p className="lobby-connection-warning" role="status">
+                {connectionError}
+              </p>
+            )}
 
             <div className="lobby-waiting">
               {lobby.current_player_is_host

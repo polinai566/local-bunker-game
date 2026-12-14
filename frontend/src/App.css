@@ -986,6 +986,44 @@ h3 {
   font-weight: 700;
 }
 
+.lobby-player-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lobby-presence {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #8a928d;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.lobby-presence::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #aeb6b0;
+}
+
+.lobby-presence.is-online {
+  color: #53665b;
+}
+
+.lobby-presence.is-online::before {
+  background: #5c946d;
+}
+
+.lobby-connection-warning {
+  margin: 0;
+  color: #8a5a22;
+  font-size: 12px;
+  text-align: center;
+}
+
 .lobby-waiting {
   padding: 15px;
   color: #53665b;
