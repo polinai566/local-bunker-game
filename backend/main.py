@@ -1,5 +1,6 @@
 from contextlib import asynccontextmanager
 from copy import deepcopy
+from threading import Lock
 
 from fastapi import FastAPI, Depends, HTTPException, Response, status
 from sqlalchemy import select, text
@@ -22,6 +23,8 @@ from schemas import (
     GameCreate,
     GameRead,
     GameDuplicateRequest,
+    GameJoinRequest,
+    GameJoinResponse,
 )
 
 
@@ -37,6 +40,8 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+
+join_lock = Lock()
 
 # Health checks
 
@@ -155,6 +160,128 @@ def delete_character_card(
 
 
 # Games
+
+@app.post(
+    "/api/games/join",
+    response_model=GameJoinResponse,
+)
+def join_game(
+    data: GameJoinRequest,
+    db: Session = Depends(get_db),
+):
+    with join_lock:
+        game = db.scalar(
+            select(Game).where(Game.code == data.code.upper())
+        )
+
+        if game is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Игра с таким кодом не найдена",
+            )
+
+        if game.status == "draft":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Игра ещё не активирована",
+            )
+
+        if game.status == "finished" or game.current_phase == "finished":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Игра уже завершена",
+            )
+
+        if game.status != "active":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Игра недоступна для подключения",
+            )
+
+        player_name = data.name.strip()
+        normalized_name = player_name.casefold()
+
+        players = db.scalars(
+            select(Player).where(Player.game_id == game.id)
+        ).all()
+
+        # Ведущий входит через уже существующую запись.
+        if normalized_name == "ведущий":
+            player = next(
+                (item for item in players if item.is_host),
+                None,
+            )
+
+            if player is None:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="В игре не найдена запись ведущего",
+                )
+
+            return GameJoinResponse(
+                player_id=player.id,
+                name=player.name,
+                is_host=True,
+                game_code=game.code,
+                reconnected=True,
+            )
+
+        # Сначала ищем существующего игрока.
+        # Это важно: реконнект работает даже при заполненных местах.
+        existing_player = next(
+            (
+                item for item in players
+                if not item.is_host
+                and item.name.casefold() == normalized_name
+            ),
+            None,
+        )
+
+        if existing_player is not None:
+            return GameJoinResponse(
+                player_id=existing_player.id,
+                name=existing_player.name,
+                is_host=False,
+                game_code=game.code,
+                reconnected=True,
+            )
+
+        # Новые игроки могут войти только в Lobby.
+        if game.current_phase != "lobby":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Игра уже началась, новые игроки не могут подключиться",
+            )
+
+        # Считаем только обычных игроков.
+        regular_players_count = sum(
+            1 for item in players if not item.is_host
+        )
+
+        if regular_players_count >= game.num_players:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="В игре больше нет свободных мест",
+            )
+
+        # Создаём нового игрока.
+        player = Player(
+            game_id=game.id,
+            name=player_name,
+        )
+
+        db.add(player)
+        db.commit()
+        db.refresh(player)
+
+        return GameJoinResponse(
+            player_id=player.id,
+            name=player.name,
+            is_host=False,
+            game_code=game.code,
+            reconnected=False,
+        )
+
 
 @app.get(
     "/api/games",

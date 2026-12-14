@@ -61,6 +61,29 @@ GameText = Annotated[
 ]
 
 
+PlayerName = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=100,
+    ),
+]
+
+
+class GameJoinRequest(BaseModel):
+    code: GameCode
+    name: PlayerName
+
+
+class GameJoinResponse(BaseModel):
+    player_id: int
+    name: str
+    is_host: bool
+    game_code: str
+    reconnected: bool
+
+
 class GameEnding(BaseModel):
     text: GameText
 
