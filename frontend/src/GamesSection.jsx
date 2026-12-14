@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 const EMPTY_GAME_FORM = {
   code: '',
@@ -40,6 +40,25 @@ async function getErrorMessage(response, fallback) {
   }
 }
 
+function downloadJsonFile(filename, data) {
+  const blob = new Blob(
+    [JSON.stringify(data, null, 2)],
+    { type: 'application/json;charset=utf-8' },
+  )
+
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+
+  link.href = url
+  link.download = filename
+
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+
+  window.setTimeout(() => URL.revokeObjectURL(url), 0)
+}
+
 function GamesSection({ token, cards, onSessionExpired }) {
   const [games, setGames] = useState([])
   const [loading, setLoading] = useState(true)
@@ -51,6 +70,8 @@ function GamesSection({ token, cards, onSessionExpired }) {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [processingId, setProcessingId] = useState(null)
+  const [importingGame, setImportingGame] = useState(false)
+  const gameImportInputRef = useRef(null)
 
   useEffect(() => {
     let cancelled = false
@@ -367,6 +388,126 @@ function GamesSection({ token, cards, onSessionExpired }) {
     }
   }
 
+  function handleExportGame(game) {
+    const exportData = {
+      format: 'local-bunker-game.game',
+      version: 1,
+      game: {
+        source_code: game.code,
+        apocalypse_text: game.apocalypse_text,
+        num_players: game.num_players,
+        end_threshold: game.end_threshold,
+        character_card_ids: [...game.character_card_ids],
+        endings: game.endings.map((ending) => ({
+          text: ending.text,
+          must_include_card_ids: [
+            ...ending.must_include_card_ids,
+          ],
+          must_exclude_card_ids: [
+            ...ending.must_exclude_card_ids,
+          ],
+        })),
+      },
+    }
+
+    const safeCode = game.code.replace(/[^a-zA-Z0-9_-]/g, '_')
+
+    downloadJsonFile(
+      `bunker-game-${safeCode}.json`,
+      exportData,
+    )
+  }
+
+  async function handleImportGame(event) {
+    const input = event.target
+    const file = input.files?.[0]
+
+    if (!file) return
+
+    setImportingGame(true)
+    setError('')
+    setNotice('')
+
+    try {
+      let importData
+
+      try {
+        importData = JSON.parse(await file.text())
+      } catch {
+        throw new Error('Файл содержит некорректный JSON.')
+      }
+
+      if (
+        importData?.format !== 'local-bunker-game.game' ||
+        importData?.version !== 1 ||
+        !importData.game ||
+        typeof importData.game !== 'object' ||
+        Array.isArray(importData.game)
+      ) {
+        throw new Error('Неверный формат файла игры.')
+      }
+
+      const importedGame = importData.game
+
+      if (
+        typeof importedGame.apocalypse_text !== 'string' ||
+        !Number.isInteger(importedGame.num_players) ||
+        importedGame.num_players <= 0 ||
+        !Number.isInteger(importedGame.end_threshold) ||
+        importedGame.end_threshold < 0 ||
+        importedGame.end_threshold >= importedGame.num_players ||
+        !Array.isArray(importedGame.character_card_ids) ||
+        importedGame.character_card_ids.length !== importedGame.num_players ||
+        !Array.isArray(importedGame.endings) ||
+        importedGame.endings.length === 0
+      ) {
+        throw new Error('В файле некорректно заполнены настройки игры.')
+      }
+
+      const suggestedCode = (
+        `${importedGame.source_code || 'GAME'}-COPY`
+      ).slice(0, 20).toUpperCase()
+
+      const newCode = window.prompt(
+        'Введите новый уникальный код игры:',
+        suggestedCode,
+      )
+
+      if (newCode === null) return
+
+      if (!newCode.trim()) {
+        throw new Error('Необходимо указать новый код игры.')
+      }
+
+      const payload = {
+        code: newCode.trim().toUpperCase(),
+        apocalypse_text: importedGame.apocalypse_text,
+        num_players: importedGame.num_players,
+        end_threshold: importedGame.end_threshold,
+        character_card_ids: importedGame.character_card_ids,
+        endings: importedGame.endings,
+      }
+
+      const createdGame = await apiRequest('/api/games', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      })
+
+      if (!createdGame || createdGame.sessionExpired) return
+
+      setGames((previous) => [createdGame, ...previous])
+
+      setNotice(
+        `Игра ${createdGame.code} успешно импортирована.`,
+      )
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      input.value = ''
+      setImportingGame(false)
+    }
+  }
+
   function getCardLabel(cardId) {
     const card = cards.find((item) => item.id === cardId)
     return card ? card.label : `Карточка ${cardId}`
@@ -630,6 +771,25 @@ function GamesSection({ token, cards, onSessionExpired }) {
           </p>
         </div>
 
+        <div className="game-transfer-actions">
+          <button
+            type="button"
+            className="button button-secondary button-small"
+            onClick={() => gameImportInputRef.current?.click()}
+            disabled={importingGame}
+          >
+            {importingGame ? 'Импортирование...' : 'Загрузить JSON игры'}
+          </button>
+
+          <input
+            ref={gameImportInputRef}
+            type="file"
+            accept=".json,application/json"
+            hidden
+            onChange={handleImportGame}
+          />
+        </div>
+
         {loading ? (
           <p className="empty-message">Загрузка игр...</p>
         ) : games.length === 0 ? (
@@ -727,6 +887,15 @@ function GamesSection({ token, cards, onSessionExpired }) {
                       Завершить
                     </button>
                   )}
+
+                  <button
+                    type="button"
+                    className="button button-secondary button-small"
+                    onClick={() => handleExportGame(game)}
+                    disabled={processingId === game.id}
+                  >
+                    Скачать JSON
+                  </button>
 
                   <button
                     type="button"
