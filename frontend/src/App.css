@@ -891,3 +891,140 @@ h3 {
   color: #30483e;
   text-decoration: underline;
 }
+
+/* Lobby */
+
+.lobby-layout {
+  max-width: 850px;
+  margin: 0 auto;
+  padding: 52px 6%;
+}
+
+.lobby-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.lobby-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.lobby-heading h1 {
+  margin-bottom: 8px;
+}
+
+.lobby-code {
+  min-width: 115px;
+  padding: 11px 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  background: #f5f7f4;
+  border: 1px solid #e7eae6;
+  border-radius: 8px;
+}
+
+.lobby-code span {
+  color: #7a8280;
+  font-size: 11px;
+}
+
+.lobby-code strong {
+  color: #30483e;
+  font-size: 19px;
+  letter-spacing: 1px;
+}
+
+.lobby-apocalypse {
+  padding: 19px;
+  background: #f5f7f4;
+  border: 1px solid #e7eae6;
+  border-radius: 9px;
+}
+
+.lobby-apocalypse .eyebrow {
+  margin-bottom: 10px;
+}
+
+.lobby-apocalypse-text {
+  margin-bottom: 0;
+  color: #35423b;
+  font-size: 14px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.lobby-section-heading {
+  margin-bottom: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+}
+
+.lobby-section-heading h2 {
+  margin: 0;
+}
+
+.lobby-counter {
+  color: #30483e;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.lobby-player-list {
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  list-style: none;
+}
+
+.lobby-player {
+  min-height: 44px;
+  padding: 9px 13px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: #fafbf9;
+  border: 1px solid #e7eae6;
+  border-radius: 7px;
+  color: #35423b;
+  font-size: 13px;
+}
+
+.lobby-you {
+  color: #53665b;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.lobby-waiting {
+  padding: 15px;
+  color: #53665b;
+  background: #f5f7f4;
+  border-radius: 8px;
+  font-size: 13px;
+  text-align: center;
+}
+
+@media (max-width: 520px) {
+  .lobby-layout {
+    padding: 28px 15px;
+  }
+
+  .lobby-heading {
+    flex-direction: column;
+  }
+
+  .lobby-code {
+    min-width: 0;
+  }
+}

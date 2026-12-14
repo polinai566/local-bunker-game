@@ -84,6 +84,20 @@ class GameJoinResponse(BaseModel):
     reconnected: bool
 
 
+class LobbyPlayerRead(BaseModel):
+    name: str
+
+
+class GameLobbyRead(BaseModel):
+    code: str
+    apocalypse_text: str
+    num_players: int
+    joined_players_count: int
+    players: list[LobbyPlayerRead]
+    current_player_name: str
+    current_player_is_host: bool
+
+
 class GameEnding(BaseModel):
     text: GameText
 
