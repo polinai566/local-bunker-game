@@ -1,3 +1,5 @@
+import time
+
 from contextlib import asynccontextmanager
 from copy import deepcopy
 from threading import Lock
@@ -44,6 +46,38 @@ app = FastAPI(
 
 
 join_lock = Lock()
+
+# Player presence
+
+_presence_lock = Lock()
+
+PRESENCE_TIMEOUT_SECONDS = 10
+
+_player_last_seen: dict[tuple[int, int], float] = {}
+
+
+def _cleanup_expired_presence(now: float) -> None:
+    expired_keys = [
+        key
+        for key, last_seen in _player_last_seen.items()
+        if now - last_seen >= PRESENCE_TIMEOUT_SECONDS
+    ]
+
+    for key in expired_keys:
+        del _player_last_seen[key]
+
+
+def _get_online_player_ids(game_id: int) -> set[int]:
+    now = time.monotonic()
+
+    with _presence_lock:
+        _cleanup_expired_presence(now)
+
+        return {
+            player_id
+            for stored_game_id, player_id in _player_last_seen
+            if stored_game_id == game_id
+        }
 
 # Health checks
 
@@ -285,6 +319,60 @@ def join_game(
         )
 
 
+@app.post(
+    "/api/games/heartbeat",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def player_heartbeat(
+    data: GameJoinRequest,
+    db: Session = Depends(get_db),
+):
+    normalized_code = data.code.strip().upper()
+    normalized_name = data.name.strip().casefold()
+
+    game = db.scalar(
+        select(Game).where(Game.code == normalized_code)
+    )
+
+    if game is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Игра с таким кодом не найдена",
+        )
+
+    if game.status != "active" or game.current_phase == "finished":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Игра сейчас недоступна",
+        )
+
+    players = db.scalars(
+        select(Player).where(Player.game_id == game.id)
+    ).all()
+
+    player = next(
+        (
+            item for item in players
+            if item.name.casefold() == normalized_name
+        ),
+        None,
+    )
+
+    if player is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Игрок не найден",
+        )
+
+    now = time.monotonic()
+
+    with _presence_lock:
+        _cleanup_expired_presence(now)
+        _player_last_seen[(game.id, player.id)] = now
+
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @app.get(
     "/api/games",
     response_model=list[GameRead],
@@ -358,6 +446,8 @@ def get_game_lobby(
             detail="Игрок не найден. Сначала подключитесь к игре.",
         )
 
+    online_player_ids = _get_online_player_ids(game.id)
+
     regular_players = [
         player for player in players if not player.is_host
     ]
@@ -367,7 +457,10 @@ def get_game_lobby(
         num_players=game.num_players,
         joined_players_count=len(regular_players),
         players=[
-            LobbyPlayerRead(name=player.name)
+            LobbyPlayerRead(
+                name=player.name,
+                is_online=player.id in online_player_ids,
+            )
             for player in regular_players
         ],
         current_player_name=current_player.name,

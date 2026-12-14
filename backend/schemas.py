@@ -86,6 +86,7 @@ class GameJoinResponse(BaseModel):
 
 class LobbyPlayerRead(BaseModel):
     name: str
+    is_online: bool
 
 
 class GameLobbyRead(BaseModel):
