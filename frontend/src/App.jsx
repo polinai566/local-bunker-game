@@ -316,7 +316,12 @@ function App() {
             <span className="brand-mark">Б</span>
             <span>Бункер</span>
           </div>
-          <span className="topbar-caption">Администрирование</span>
+          <div className="topbar-actions">
+            <span className="topbar-caption">Администрирование</span>
+            <a href="/" className="topbar-link">
+              На главную
+            </a>
+          </div>
         </header>
 
         <main className="login-layout">
@@ -387,6 +392,9 @@ function App() {
         </nav>
 
         <div className="topbar-actions">
+          <a href="/" className="topbar-link">
+            На главную
+          </a>
           <span className="admin-indicator">Администратор</span>
           <button
             type="button"

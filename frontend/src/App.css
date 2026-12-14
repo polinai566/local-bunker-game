@@ -876,3 +876,18 @@ h3 {
   margin: 0;
   padding: 0;
 }
+
+/* Topbar links */
+
+.topbar-link {
+  color: #53665b;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: color 0.15s;
+}
+
+.topbar-link:hover {
+  color: #30483e;
+  text-decoration: underline;
+}
