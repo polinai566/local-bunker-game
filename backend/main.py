@@ -387,6 +387,108 @@ def get_games(
     ).all()
 
 
+@app.post(
+    "/api/games/start",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def start_game(
+    data: GameJoinRequest,
+    db: Session = Depends(get_db),
+):
+    normalized_code = data.code.strip().upper()
+    normalized_name = data.name.strip().casefold()
+
+    with join_lock:
+        game = db.scalar(
+            select(Game).where(Game.code == normalized_code)
+        )
+
+        if game is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Игра с таким кодом не найдена",
+            )
+
+        if game.status != "active":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Игра не активна",
+            )
+
+        if game.current_phase != "lobby":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Начать игру можно только из Lobby",
+            )
+
+        players = db.scalars(
+            select(Player).where(Player.game_id == game.id)
+        ).all()
+
+        current_player = next(
+            (
+                player for player in players
+                if player.name.casefold() == normalized_name
+            ),
+            None,
+        )
+
+        if current_player is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Игрок не найден",
+            )
+
+        if not current_player.is_host:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Только ведущий может начать игру",
+            )
+
+        regular_players = [
+            player for player in players if not player.is_host
+        ]
+
+        if len(regular_players) != game.num_players:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    f"Для начала игры нужны все участники: "
+                    f"{len(regular_players)} / {game.num_players}"
+                ),
+            )
+
+        online_player_ids = _get_online_player_ids(game.id)
+
+        if current_player.id not in online_player_ids:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Ведущий не в сети",
+            )
+
+        offline_players = [
+            player.name
+            for player in regular_players
+            if player.id not in online_player_ids
+        ]
+
+        if offline_players:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    "Не все игроки находятся в сети: "
+                    + ", ".join(offline_players)
+                ),
+            )
+
+        game.current_phase = "apocalypse"
+        game.started_at = utc_now()
+
+        db.commit()
+
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @app.get(
     "/api/games/state",
     response_model=GameStateRead,
@@ -447,6 +549,10 @@ def get_game_state(
         player for player in players if not player.is_host
     ]
 
+    can_see_apocalypse = (
+        current_player.is_host or game.started_at is not None
+    )
+
     return GameStateRead(
         code=game.code,
         status=game.status,
@@ -463,6 +569,9 @@ def get_game_state(
         ],
         current_player_name=current_player.name,
         current_player_is_host=current_player.is_host,
+        apocalypse_text=(
+            game.apocalypse_text if can_see_apocalypse else None
+        ),
     )
 
 

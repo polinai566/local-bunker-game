@@ -47,7 +47,7 @@ class Game(Base):
             name="ck_games_status",
         ),
         CheckConstraint(
-            "current_phase IN ('lobby', 'reveal', 'voting', 'finished')",
+            "current_phase IN ('lobby', 'apocalypse', 'reveal', 'voting', 'finished')",
             name="ck_games_current_phase",
         ),
         CheckConstraint("num_players > 0", name="ck_games_num_players"),

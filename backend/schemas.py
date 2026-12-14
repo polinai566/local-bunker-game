@@ -102,6 +102,7 @@ class GameStateRead(GameLobbyRead):
     status: str
     current_phase: str
     current_round: int
+    apocalypse_text: str | None = None
 
 
 class GameEnding(BaseModel):
