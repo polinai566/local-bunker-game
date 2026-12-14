@@ -29,6 +29,7 @@ from schemas import (
     GameJoinResponse,
     LobbyPlayerRead,
     GameLobbyRead,
+    GameStateRead,
 )
 
 
@@ -384,6 +385,85 @@ def get_games(
     return db.scalars(
         select(Game).order_by(Game.created_at.desc(), Game.id.desc())
     ).all()
+
+
+@app.get(
+    "/api/games/state",
+    response_model=GameStateRead,
+)
+def get_game_state(
+    code: str,
+    player_name: str,
+    db: Session = Depends(get_db),
+):
+    normalized_code = code.strip().upper()
+    normalized_name = player_name.strip().casefold()
+
+    if not normalized_code or not normalized_name:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Необходимо указать код игры и имя игрока",
+        )
+
+    game = db.scalar(
+        select(Game).where(Game.code == normalized_code)
+    )
+
+    if game is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Игра с таким кодом не найдена",
+        )
+
+    if game.status == "draft":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Игра ещё не активирована",
+        )
+
+    players = db.scalars(
+        select(Player)
+        .where(Player.game_id == game.id)
+        .order_by(Player.id)
+    ).all()
+
+    current_player = next(
+        (
+            player for player in players
+            if player.name.casefold() == normalized_name
+        ),
+        None,
+    )
+
+    if current_player is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Игрок не найден",
+        )
+
+    online_player_ids = _get_online_player_ids(game.id)
+
+    regular_players = [
+        player for player in players if not player.is_host
+    ]
+
+    return GameStateRead(
+        code=game.code,
+        status=game.status,
+        current_phase=game.current_phase,
+        current_round=game.current_round,
+        num_players=game.num_players,
+        joined_players_count=len(regular_players),
+        players=[
+            LobbyPlayerRead(
+                name=player.name,
+                is_online=player.id in online_player_ids,
+            )
+            for player in regular_players
+        ],
+        current_player_name=current_player.name,
+        current_player_is_host=current_player.is_host,
+    )
 
 
 @app.get(

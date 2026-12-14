@@ -98,6 +98,12 @@ class GameLobbyRead(BaseModel):
     current_player_is_host: bool
 
 
+class GameStateRead(GameLobbyRead):
+    status: str
+    current_phase: str
+    current_round: int
+
+
 class GameEnding(BaseModel):
     text: GameText
 
