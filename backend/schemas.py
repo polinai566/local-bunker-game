@@ -127,6 +127,25 @@ class GameJoinRequest(BaseModel):
     name: PlayerName
 
 
+class RevealCategoryRequest(GameJoinRequest):
+    category_key: Literal[
+        "biology",
+        "profession",
+        "physical_health",
+        "mental_health",
+        "character",
+        "baggage",
+        "hobby",
+        "extra",
+    ]
+
+
+class RevealedCardFieldRead(BaseModel):
+    key: str
+    label: str
+    value: str
+
+
 class GameJoinResponse(BaseModel):
     player_id: int
     name: str
@@ -139,6 +158,9 @@ class LobbyPlayerRead(BaseModel):
     name: str
     is_online: bool
     character_card_label: str | None = None 
+    revealed_fields: list[RevealedCardFieldRead] = Field(
+        default_factory=list
+    )
 
 
 class PlayerCharacterCardRead(BaseModel):
@@ -160,6 +182,7 @@ class GameStateRead(GameLobbyRead):
     current_phase: str
     current_round: int
     apocalypse_text: str | None = None
+    all_players_revealed: bool = False
 
     character_card: CharacterCardRead | None = None
 

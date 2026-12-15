@@ -77,6 +77,9 @@ function HomePage() {
   const [assigningCharacters, setAssigningCharacters] = useState(false)
   const [startingReveal, setStartingReveal] = useState(false)
 
+  const [revealingCategory, setRevealingCategory] = useState(null)
+  const [startingVoting, setStartingVoting] = useState(false)
+
   const onlinePlayersCount = lobby
     ? lobby.players.filter((player) => player.is_online).length
     : 0
@@ -94,6 +97,19 @@ function HomePage() {
     currentPlayerOnline &&
     !connectionError &&
     !startingGame
+  )
+
+  const currentPlayerRevealedFields = lobby
+    ? (
+        lobby.players.find(
+          (player) => player.name === lobby.current_player_name,
+        )?.revealed_fields ?? []
+      )
+    : []
+
+  const hasRevealedThisRound = Boolean(
+    lobby &&
+    currentPlayerRevealedFields.length >= lobby.current_round
   )
 
   // Восстанавливаем Lobby после перезагрузки страницы.
@@ -412,6 +428,74 @@ function HomePage() {
       '/api/games/start-reveal',
       'Не удалось начать раскрытие карточек',
       setStartingReveal,
+    )
+  }
+
+  async function handleRevealCategory(categoryKey) {
+    if (
+      !lobby ||
+      lobby.current_player_is_host ||
+      revealingCategory
+    ) {
+      return
+    }
+
+    setRevealingCategory(categoryKey)
+    setGameActionError('')
+
+    try {
+      const response = await fetch('/api/games/reveal-category', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          code: lobby.code,
+          name: lobby.current_player_name,
+          category_key: categoryKey,
+        }),
+      })
+
+      if (!response.ok) {
+        throw new Error(
+          await getErrorMessage(
+            response,
+            'Не удалось раскрыть характеристику',
+          ),
+        )
+      }
+
+      const params = new URLSearchParams({
+        code: lobby.code,
+        player_name: lobby.current_player_name,
+      })
+
+      const stateResponse = await fetch(
+        `/api/games/state?${params.toString()}`,
+      )
+
+      if (!stateResponse.ok) {
+        throw new Error(
+          await getErrorMessage(
+            stateResponse,
+            'Не удалось обновить состояние игры',
+          ),
+        )
+      }
+
+      setLobby(await stateResponse.json())
+    } catch (err) {
+      setGameActionError(err.message)
+    } finally {
+      setRevealingCategory(null)
+    }
+  }
+
+  function handleStartVoting() {
+    return handleHostPhaseAction(
+      '/api/games/start-voting',
+      'Не удалось начать голосование',
+      setStartingVoting,
     )
   }
 
@@ -847,6 +931,213 @@ function HomePage() {
                 Изучите свою карточку.
               </div>
             )}
+          </section>
+        </main>
+      ) : lobby?.current_phase === 'reveal' ? (
+        <main className="lobby-layout">
+          <section className="panel lobby-panel">
+            <div className="lobby-heading">
+              <div>
+                <p className="eyebrow">ИГРОВАЯ КОМНАТА</p>
+                <h1>Раскрытие карточек</h1>
+                <p className="muted">
+                  Раунд {lobby.current_round}
+                </p>
+              </div>
+            
+              <div className="lobby-code">
+                <span>Код игры</span>
+                <strong>{lobby.code}</strong>
+              </div>
+            </div>
+            
+            <ApocalypseDetails text={lobby.apocalypse_text} />
+            
+            {connectionError && (
+              <p className="lobby-connection-warning" role="status">
+                {connectionError}
+              </p>
+            )}
+      
+            {gameActionError && (
+              <div className="alert alert-error" role="alert">
+                {gameActionError}
+              </div>
+            )}
+      
+            {lobby.current_player_is_host ? (
+              <>
+                <section>
+                  <h2>Карточки персонажей</h2>
+            
+                  <div className="card-list">
+                    {(lobby.character_assignments || []).map(
+                      (assignment) => {
+                        const player = lobby.players.find(
+                          (item) => item.name === assignment.player_name,
+                        )
+                      
+                        return (
+                          <details
+                            className="character-card"
+                            key={assignment.player_name}
+                          >
+                            <summary>
+                              <span className="card-summary-title">
+                                {assignment.player_name}
+                                {' — '}
+                                {assignment.character_card.label}
+                              </span>
+                            </summary>
+                        
+                            <div className="card-details">
+                              <CharacterCardFields
+                                card={assignment.character_card}
+                              />
+      
+                              <p className="muted">
+                                Раскрыто характеристик:{' '}
+                                {player?.revealed_fields.length || 0}
+                              </p>
+                            </div>
+                          </details>
+                        )
+                      },
+                    )}
+                  </div>
+                </section>
+                  
+                <div className="lobby-waiting">
+                  {lobby.all_players_revealed
+                    ? 'Все игроки раскрыли характеристику. Можно начинать голосование.'
+                    : `Ожидаем: ${lobby.players
+                        .filter(
+                          (player) =>
+                            player.revealed_fields.length < lobby.current_round,
+                        )
+                        .map((player) => player.name)
+                        .join(', ')}`}
+                </div>
+                      
+                <button
+                  type="button"
+                  className="button button-primary button-full"
+                  onClick={handleStartVoting}
+                  disabled={!lobby.all_players_revealed || startingVoting}
+                >
+                  {startingVoting
+                    ? 'Переходим к голосованию...'
+                    : 'Перейти к голосованию'}
+                </button>
+              </>
+            ) : (
+              <>
+                <section>
+                  <h2>Ваш персонаж</h2>
+            
+                  {lobby.character_card ? (
+                    <>
+                      <h3>{lobby.character_card.label}</h3>
+                      <CharacterCardFields card={lobby.character_card} />
+                    </>
+                  ) : (
+                    <p className="muted">
+                      Карточка персонажа недоступна.
+                    </p>
+                  )}
+                </section>
+                
+                <section>
+                  <h2>Выберите характеристику для раскрытия</h2>
+                
+                  <p className="muted">
+                    В этом раунде можно раскрыть одну новую характеристику.
+                  </p>
+                
+                  <dl className="card-values">
+                    {CHARACTER_FIELDS.map((field) => {
+                      const alreadyRevealed =
+                        currentPlayerRevealedFields.some(
+                          (item) => item.key === field.key,
+                        )
+                      
+                      return (
+                        <div className="card-value" key={field.key}>
+                          <dt>{field.label}</dt>
+                          <dd>
+                            {alreadyRevealed ? (
+                              'Уже раскрыто'
+                            ) : (
+                              <button
+                                type="button"
+                                className="button button-secondary button-small"
+                                onClick={() =>
+                                  handleRevealCategory(field.key)
+                                }
+                                disabled={
+                                  hasRevealedThisRound ||
+                                  revealingCategory !== null
+                                }
+                              >
+                                {revealingCategory === field.key
+                                  ? 'Раскрываем...'
+                                  : 'Раскрыть'}
+                              </button>
+                            )}
+                          </dd>
+                        </div>
+                      )
+                    })}
+                  </dl>
+                  
+                  {hasRevealedThisRound && (
+                    <p className="lobby-waiting">
+                      Вы уже раскрыли характеристику в этом раунде.
+                      Ожидайте остальных участников.
+                    </p>
+                  )}
+                </section>
+              </>
+            )}
+      
+            <section>
+              <h2>Открытые характеристики участников</h2>
+          
+              <div className="card-list">
+                {lobby.players.map((player) => (
+                  <details
+                    className="character-card"
+                    key={player.name}
+                  >
+                    <summary>
+                      <span className="card-summary-title">
+                        {player.name}
+                      </span>
+                      <span className="card-id">
+                        {player.revealed_fields.length} раскрыто
+                      </span>
+                    </summary>
+                
+                    <div className="card-details">
+                      {player.revealed_fields.length === 0 ? (
+                        <p className="muted">
+                          Пока ничего не раскрыто.
+                        </p>
+                      ) : (
+                        <dl className="card-values">
+                          {player.revealed_fields.map((field) => (
+                            <div className="card-value" key={field.key}>
+                              <dt>{field.label}</dt>
+                              <dd>{field.value}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      )}
+                    </div>
+                  </details>
+                ))}
+              </div>
+            </section>
           </section>
         </main>
       ) : lobby ? (

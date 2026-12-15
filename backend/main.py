@@ -33,8 +33,9 @@ from schemas import (
     PlayerCharacterCardRead,
     GameLobbyRead,
     GameStateRead,
+    RevealCategoryRequest,
+    RevealedCardFieldRead,
 )
-
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -51,11 +52,20 @@ app = FastAPI(
 
 join_lock = Lock()
 
-# Player presence
-
 _presence_lock = Lock()
 
 PRESENCE_TIMEOUT_SECONDS = 10
+
+CHARACTER_FIELD_DEFINITIONS = [
+    ("biology", "Биология"),
+    ("profession", "Профессия"),
+    ("physical_health", "Физическое здоровье"),
+    ("mental_health", "Психологическое здоровье"),
+    ("character", "Характер"),
+    ("baggage", "Багаж"),
+    ("hobby", "Хобби"),
+    ("extra", "Дополнительная информация"),
+]
 
 _player_last_seen: dict[tuple[int, int], float] = {}
 
@@ -82,6 +92,26 @@ def _get_online_player_ids(game_id: int) -> set[int]:
             for stored_game_id, player_id in _player_last_seen
             if stored_game_id == game_id
         }
+
+
+def _build_revealed_fields(player: Player):
+    if player.character_card is None:
+        return []
+
+    revealed_indices = set(player.revealed_indices or [])
+
+    return [
+        RevealedCardFieldRead(
+            key=key,
+            label=label,
+            value=getattr(player.character_card, key),
+        )
+        for index, (key, label) in enumerate(
+            CHARACTER_FIELD_DEFINITIONS
+        )
+        if index in revealed_indices
+    ]
+
 
 # Health checks
 
@@ -797,6 +827,182 @@ def start_reveal(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+@app.post(
+    "/api/games/reveal-category",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def reveal_category(
+    data: RevealCategoryRequest,
+    db: Session = Depends(get_db),
+):
+    normalized_code = data.code.strip().upper()
+    normalized_name = data.name.strip().casefold()
+
+    with join_lock:
+        game = db.scalar(
+            select(Game).where(Game.code == normalized_code)
+        )
+
+        if game is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Игра не найдена",
+            )
+
+        if game.status != "active" or game.current_phase != "reveal":
+            raise HTTPException(
+                status_code=409,
+                detail="Сейчас нельзя раскрывать характеристики",
+            )
+
+        players = db.scalars(
+            select(Player)
+            .where(Player.game_id == game.id)
+            .order_by(Player.id)
+        ).all()
+
+        current_player = next(
+            (
+                player for player in players
+                if player.name.casefold() == normalized_name
+            ),
+            None,
+        )
+
+        if current_player is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Игрок не найден",
+            )
+
+        if current_player.is_host:
+            raise HTTPException(
+                status_code=403,
+                detail="Ведущий не раскрывает характеристики",
+            )
+
+        if current_player.is_eliminated:
+            raise HTTPException(
+                status_code=409,
+                detail="Выбывший игрок не может раскрывать характеристики",
+            )
+
+        if current_player.character_card is None:
+            raise HTTPException(
+                status_code=409,
+                detail="Карточка персонажа не назначена",
+            )
+
+        category_index = next(
+            index
+            for index, (key, _) in enumerate(
+                CHARACTER_FIELD_DEFINITIONS
+            )
+            if key == data.category_key
+        )
+
+        revealed_indices = list(
+            current_player.revealed_indices or []
+        )
+
+        if category_index in revealed_indices:
+            raise HTTPException(
+                status_code=409,
+                detail="Эта характеристика уже раскрыта",
+            )
+
+        if len(revealed_indices) >= game.current_round:
+            raise HTTPException(
+                status_code=409,
+                detail="Вы уже раскрыли характеристику в этом раунде",
+            )
+
+        current_player.revealed_indices = [
+            *revealed_indices,
+            category_index,
+        ]
+
+        db.commit()
+
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@app.post(
+    "/api/games/start-voting",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def start_voting(
+    data: GameJoinRequest,
+    db: Session = Depends(get_db),
+):
+    normalized_code = data.code.strip().upper()
+    normalized_name = data.name.strip().casefold()
+
+    with join_lock:
+        game = db.scalar(
+            select(Game).where(Game.code == normalized_code)
+        )
+
+        if game is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Игра не найдена",
+            )
+
+        if game.status != "active" or game.current_phase != "reveal":
+            raise HTTPException(
+                status_code=409,
+                detail="Сейчас нельзя завершить раскрытие",
+            )
+
+        players = db.scalars(
+            select(Player)
+            .where(Player.game_id == game.id)
+            .order_by(Player.id)
+        ).all()
+
+        current_player = next(
+            (
+                player for player in players
+                if player.name.casefold() == normalized_name
+            ),
+            None,
+        )
+
+        if current_player is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Игрок не найден",
+            )
+
+        if not current_player.is_host:
+            raise HTTPException(
+                status_code=403,
+                detail="Только ведущий может начать голосование",
+            )
+
+        active_players = [
+            player
+            for player in players
+            if not player.is_host and not player.is_eliminated
+        ]
+
+        if not active_players or any(
+            len(player.revealed_indices or []) < game.current_round
+            for player in active_players
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="Не все игроки раскрыли характеристику этого раунда",
+            )
+
+        game.current_phase = "voting"
+
+        db.commit()
+
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @app.get(
     "/api/games/state",
     response_model=GameStateRead,
@@ -869,6 +1075,21 @@ def get_game_state(
         )
     )
 
+    active_players = [
+        player
+        for player in regular_players
+        if not player.is_eliminated
+    ]
+
+    all_players_revealed = (
+        game.current_phase == "reveal"
+        and bool(active_players)
+        and all(
+            len(player.revealed_indices or []) >= game.current_round
+            for player in active_players
+        )
+    )
+
     return GameStateRead(
         code=game.code,
         status=game.status,
@@ -876,18 +1097,19 @@ def get_game_state(
         current_round=game.current_round,
         num_players=game.num_players,
         joined_players_count=len(regular_players),
+        all_players_revealed=all_players_revealed,
 
         players=[
             LobbyPlayerRead(
                 name=player.name,
                 is_online=player.id in online_player_ids,
-
                 character_card_label=(
                     player.character_card.label
                     if all_cards_assigned
                     and player.character_card is not None
                     else None
                 ),
+                revealed_fields=_build_revealed_fields(player),
             )
             for player in regular_players
         ],
