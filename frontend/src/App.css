@@ -1274,3 +1274,37 @@ h3 {
     padding: 13px;
   }
 }
+
+
+/* Gameplay helper text: spacing and readability */
+
+.muted {
+  color: #66716b;
+}
+
+.field-hint {
+  color: #66716b;
+  font-size: 12px;
+}
+
+.card-id {
+  color: #66716b;
+}
+
+.card-details > .muted:first-child {
+  margin-top: 12px;
+}
+
+.lobby-panel section > .muted:not(:last-child) {
+  margin-bottom: 12px;
+}
+
+.lobby-panel .card-values + .lobby-waiting {
+  margin-top: 12px;
+}
+
+.lobby-waiting,
+.empty-message {
+  margin: 0;
+}
+

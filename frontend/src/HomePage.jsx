@@ -1237,7 +1237,7 @@ function HomePage() {
                           <dt>{field.label}</dt>
                           <dd>
                             {alreadyRevealed ? (
-                              'Уже раскрыто'
+                              'Раскрыто'
                             ) : (
                               <button
                                 type="button"
