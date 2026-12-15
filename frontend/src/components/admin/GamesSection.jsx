@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { downloadJsonFile } from './utils/downloadJsonFile.js'
-import { getErrorMessage } from './utils/getErrorMessage.js'
+import { downloadJsonFile } from '../../utils/downloadJsonFile.js'
+import { getErrorMessage } from '../../utils/getErrorMessage.js'
 
 const EMPTY_GAME_FORM = {
   code: '',
