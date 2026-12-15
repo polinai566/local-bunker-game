@@ -80,6 +80,11 @@ function HomePage() {
   const [revealingCategory, setRevealingCategory] = useState(null)
   const [startingVoting, setStartingVoting] = useState(false)
 
+  const [selectedVoteTargetId, setSelectedVoteTargetId] = useState('')
+  const [submittingVote, setSubmittingVote] = useState(false)
+  const [resolvingVoting, setResolvingVoting] = useState(false)
+  const [tieBreakPlayerId, setTieBreakPlayerId] = useState('')
+
   const onlinePlayersCount = lobby
     ? lobby.players.filter((player) => player.is_online).length
     : 0
@@ -110,6 +115,31 @@ function HomePage() {
   const hasRevealedThisRound = Boolean(
     lobby &&
     currentPlayerRevealedFields.length >= lobby.current_round
+  )
+
+  const activeVotingPlayers = lobby
+    ? lobby.players.filter((player) => !player.is_eliminated)
+    : []
+
+  const currentPlayerIsEliminated = Boolean(
+    lobby?.players.find(
+      (player) => player.name === lobby.current_player_name,
+    )?.is_eliminated
+  )
+
+  const voteResults = lobby?.voting_results ?? []
+
+  const highestVoteCount = voteResults.length
+    ? Math.max(...voteResults.map((item) => item.vote_count))
+    : 0
+
+  const leadingVoteCandidates = voteResults.filter(
+    (item) => item.vote_count === highestVoteCount,
+  )
+
+  const hasVoteTie = Boolean(
+    lobby?.voting_complete &&
+    leadingVoteCandidates.length > 1
   )
 
   // Восстанавливаем Lobby после перезагрузки страницы.
@@ -497,6 +527,140 @@ function HomePage() {
       'Не удалось начать голосование',
       setStartingVoting,
     )
+  }
+
+  async function handleCastVote() {
+    if (
+      !lobby ||
+      !selectedVoteTargetId ||
+      submittingVote ||
+      lobby.current_player_is_host ||
+      lobby.current_player_has_voted
+    ) {
+      return
+    }
+
+    setSubmittingVote(true)
+    setGameActionError('')
+
+    try {
+      const response = await fetch('/api/games/vote', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          code: lobby.code,
+          name: lobby.current_player_name,
+          target_player_id: Number(selectedVoteTargetId),
+        }),
+      })
+
+      if (!response.ok) {
+        throw new Error(
+          await getErrorMessage(
+            response,
+            'Не удалось отправить голос',
+          ),
+        )
+      }
+
+      const params = new URLSearchParams({
+        code: lobby.code,
+        player_name: lobby.current_player_name,
+      })
+
+      const stateResponse = await fetch(
+        `/api/games/state?${params.toString()}`,
+      )
+
+      if (!stateResponse.ok) {
+        throw new Error(
+          await getErrorMessage(
+            stateResponse,
+            'Голос принят, но не удалось обновить состояние игры',
+          ),
+        )
+      }
+
+      setLobby(await stateResponse.json())
+      setSelectedVoteTargetId('')
+    } catch (err) {
+      setGameActionError(err.message)
+    } finally {
+      setSubmittingVote(false)
+    }
+  }
+
+  async function handleResolveVoting() {
+    if (
+      !lobby?.current_player_is_host ||
+      !lobby.voting_complete ||
+      resolvingVoting
+    ) {
+      return
+    }
+
+    if (hasVoteTie && !tieBreakPlayerId) {
+      setGameActionError(
+        'При ничьей выберите одного из лидирующих игроков.',
+      )
+      return
+    }
+
+    setResolvingVoting(true)
+    setGameActionError('')
+
+    try {
+      const response = await fetch('/api/games/resolve-voting', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          code: lobby.code,
+          name: lobby.current_player_name,
+          tie_break_player_id: hasVoteTie
+            ? Number(tieBreakPlayerId)
+            : null,
+        }),
+      })
+
+      if (!response.ok) {
+        throw new Error(
+          await getErrorMessage(
+            response,
+            'Не удалось объявить результат голосования',
+          ),
+        )
+      }
+
+      const params = new URLSearchParams({
+        code: lobby.code,
+        player_name: lobby.current_player_name,
+      })
+
+      const stateResponse = await fetch(
+        `/api/games/state?${params.toString()}`,
+      )
+
+      if (!stateResponse.ok) {
+        throw new Error(
+          await getErrorMessage(
+            stateResponse,
+            'Не удалось обновить состояние игры',
+          ),
+        )
+      }
+
+      setLobby(await stateResponse.json())
+      setTieBreakPlayerId('')
+      setSelectedVoteTargetId('')
+    } catch (err) {
+      setGameActionError(err.message)
+    } finally {
+      setResolvingVoting(false)
+    }
   }
 
   async function handleSubmit(event) {
@@ -944,27 +1108,34 @@ function HomePage() {
                   Раунд {lobby.current_round}
                 </p>
               </div>
-            
+
               <div className="lobby-code">
                 <span>Код игры</span>
                 <strong>{lobby.code}</strong>
               </div>
             </div>
-            
+
             <ApocalypseDetails text={lobby.apocalypse_text} />
-            
+
+            {lobby.last_eliminated_player_name && (
+              <div className="lobby-waiting">
+                В прошлом раунде из бункера выбыл(а):{' '}
+                {lobby.last_eliminated_player_name}.
+              </div>
+            )}
+
             {connectionError && (
               <p className="lobby-connection-warning" role="status">
                 {connectionError}
               </p>
             )}
-      
+
             {gameActionError && (
               <div className="alert alert-error" role="alert">
                 {gameActionError}
               </div>
             )}
-      
+
             {lobby.current_player_is_host ? (
               <>
                 <section>
@@ -994,7 +1165,7 @@ function HomePage() {
                               <CharacterCardFields
                                 card={assignment.character_card}
                               />
-      
+
                               <p className="muted">
                                 Раскрыто характеристик:{' '}
                                 {player?.revealed_fields.length || 0}
@@ -1099,7 +1270,7 @@ function HomePage() {
                 </section>
               </>
             )}
-      
+
             <section>
               <h2>Открытые характеристики участников</h2>
           
@@ -1137,6 +1308,339 @@ function HomePage() {
                   </details>
                 ))}
               </div>
+            </section>
+          </section>
+        </main>
+      ) : lobby?.current_phase === 'voting' ? (
+        <main className="lobby-layout">
+          <section className="panel lobby-panel">
+            <div className="lobby-heading">
+              <div>
+                <p className="eyebrow">ИГРОВАЯ КОМНАТА</p>
+                <h1>Голосование</h1>
+                <p className="muted">
+                  Раунд {lobby.current_round}
+                </p>
+              </div>
+
+              <div className="lobby-code">
+                <span>Код игры</span>
+                <strong>{lobby.code}</strong>
+              </div>
+            </div>
+
+            <ApocalypseDetails text={lobby.apocalypse_text} />
+
+            {connectionError && (
+              <p className="lobby-connection-warning" role="status">
+                {connectionError}
+              </p>
+            )}
+
+            {gameActionError && (
+              <div className="alert alert-error" role="alert">
+                {gameActionError}
+              </div>
+            )}
+
+            <div className="voting-progress">
+              <span>Получено голосов</span>
+              <strong>
+                {lobby.votes_submitted} из {lobby.votes_required}
+              </strong>
+            </div>
+          
+            {lobby.current_player_is_host ? (
+              <>
+                <section>
+                  <h2>Участники голосования</h2>
+                  <p className="muted">
+                    Ведущий не голосует. Голоса участников скрыты до
+                    завершения голосования.
+                  </p>
+                </section>
+            
+                {!lobby.voting_complete ? (
+                  <div className="lobby-waiting">
+                    Ожидаем голоса всех активных игроков.
+                    Промежуточные результаты не показываются.
+                  </div>
+                ) : (
+                  <section>
+                    <h2>Результаты голосования</h2>
+                
+                    <ul className="vote-results-list">
+                      {voteResults.map((result) => (
+                        <li
+                          className={`vote-result-row ${
+                            result.vote_count === highestVoteCount
+                              ? 'is-leading'
+                              : ''
+                          }`}
+                          key={result.player_id}
+                        >
+                          <span>{result.player_name}</span>
+                          <strong>
+                            {result.vote_count}{' '}
+                            {result.vote_count === 1 ? 'голос' : 'голосов'}
+                          </strong>
+                        </li>
+                      ))}
+                    </ul>
+                    
+                    {hasVoteTie && (
+                      <div className="vote-select-group">
+                        <label htmlFor="tie-break-player">
+                          Ничья. Кого исключить?
+                        </label>
+                    
+                        <select
+                          id="tie-break-player"
+                          className="voting-select"
+                          value={tieBreakPlayerId}
+                          onChange={(event) =>
+                            setTieBreakPlayerId(event.target.value)
+                          }
+                        >
+                          <option value="">
+                            Выберите игрока
+                          </option>
+                        
+                          {leadingVoteCandidates.map((candidate) => (
+                            <option
+                              key={candidate.player_id}
+                              value={candidate.player_id}
+                            >
+                              {candidate.player_name}
+                            </option>
+                          ))}
+                        </select>
+                        
+                        <p className="field-hint">
+                          Выберите одного из участников с наибольшим
+                          количеством голосов.
+                        </p>
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      className="button button-primary button-full"
+                      onClick={handleResolveVoting}
+                      disabled={
+                        resolvingVoting ||
+                        (hasVoteTie && !tieBreakPlayerId)
+                      }
+                    >
+                      {resolvingVoting
+                        ? 'Объявляем результат...'
+                        : 'Объявить результат'}
+                    </button>
+                  </section>
+                )}
+              </>
+            ) : (
+              <>
+                {currentPlayerIsEliminated ? (
+                  <div className="lobby-waiting">
+                    Вы уже выбыли и больше не участвуете в голосовании.
+                  </div>
+                ) : lobby.current_player_has_voted ? (
+                  <div className="lobby-waiting">
+                    Ваш голос принят. Изменить его нельзя.
+                    Ожидайте остальных участников.
+                  </div>
+                ) : (
+                  <section>
+                    <h2>Кого исключить из бункера?</h2>
+                
+                    <p className="muted">
+                      Выберите одного участника. После отправки
+                      изменить голос будет нельзя.
+                    </p>
+                
+                    <div className="voting-target-grid">
+                      {activeVotingPlayers
+                        .filter(
+                          (player) =>
+                            player.name !== lobby.current_player_name,
+                        )
+                        .map((player) => (
+                          <label
+                            className={`voting-target-option ${
+                              selectedVoteTargetId === String(player.id)
+                                ? 'is-selected'
+                                : ''
+                            }`}
+                            key={player.id}
+                          >
+                            <input
+                              type="radio"
+                              name="vote-target"
+                              value={player.id}
+                              checked={
+                                selectedVoteTargetId === String(player.id)
+                              }
+                              onChange={(event) =>
+                                setSelectedVoteTargetId(event.target.value)
+                              }
+                            />
+
+                            <div className="voting-target-content">
+                              <strong className="voting-target-name">
+                                {player.name}
+                              </strong>
+                            
+                              {player.character_card_label && (
+                                <p className="muted">
+                                  {player.character_card_label}
+                                </p>
+                              )}
+
+                              {player.revealed_fields.length > 0 ? (
+                                <div className="voting-target-details">
+                                  {player.revealed_fields.map((field) => (
+                                    <p key={field.key}>
+                                      <strong>{field.label}:</strong>{' '}
+                                      {field.value}
+                                    </p>
+                                  ))}
+                                </div>
+                              ) : (
+                                <p className="muted">
+                                  Пока нет раскрытых характеристик.
+                                </p>
+                              )}
+                            </div>
+                          </label>
+                        ))}
+                    </div>
+                      
+                    <button
+                      type="button"
+                      className="button button-primary button-full"
+                      onClick={handleCastVote}
+                      disabled={!selectedVoteTargetId || submittingVote}
+                    >
+                      {submittingVote
+                        ? 'Отправляем голос...'
+                        : 'Подтвердить голос'}
+                    </button>
+                  </section>
+                )}
+
+                {lobby.voting_complete && (
+                  <section>
+                    <h2>Результаты голосования</h2>
+                
+                    <ul className="vote-results-list">
+                      {voteResults.map((result) => (
+                        <li
+                          className={`vote-result-row ${
+                            result.vote_count === highestVoteCount
+                              ? 'is-leading'
+                              : ''
+                          }`}
+                          key={result.player_id}
+                        >
+                          <span>{result.player_name}</span>
+                          <strong>
+                            {result.vote_count}{' '}
+                            {result.vote_count === 1 ? 'голос' : 'голосов'}
+                          </strong>
+                        </li>
+                      ))}
+                    </ul>
+                    
+                    <p className="field-hint">
+                      Все голоса приняты. Ведущий объявит итог голосования.
+                    </p>
+                  </section>
+                )}
+              </>
+            )}
+
+            {lobby.players.some((player) => player.is_eliminated) && (
+              <section>
+                <h2>Уже выбыли</h2>
+            
+                <ul className="lobby-player-list">
+                  {lobby.players
+                    .filter((player) => player.is_eliminated)
+                    .map((player) => (
+                      <li className="lobby-player is-eliminated" key={player.id}>
+                        <span>{player.name}</span>
+                        <span className="card-id">
+                          Раунд {player.eliminated_round}
+                        </span>
+                      </li>
+                    ))}
+                </ul>
+              </section>
+            )}
+          </section>
+        </main>
+      ) : (
+        lobby?.current_phase === 'finished' ||
+        lobby?.status === 'finished'
+      ) ? (
+        <main className="lobby-layout">
+          <section className="panel lobby-panel">
+            <div>
+              <p className="eyebrow">ИГРОВАЯ КОМНАТА</p>
+              <h1>Игра завершена</h1>
+              <p className="muted">
+                Код игры: {lobby.code}
+              </p>
+            </div>
+      
+            <ApocalypseDetails text={lobby.apocalypse_text} />
+      
+            <section>
+              <h2>Итог игры</h2>
+      
+              <div className="game-ending-text">
+                {lobby.ending_text ||
+                  'Игра была завершена без заданного текста концовки.'}
+              </div>
+            </section>
+                
+            <section>
+              <h2>Остались в бункере</h2>
+                
+              <ul className="lobby-player-list">
+                {lobby.players
+                  .filter((player) => !player.is_eliminated)
+                  .map((player) => (
+                    <li className="lobby-player" key={player.id}>
+                      <span>{player.name}</span>
+                      <strong>
+                        {player.character_card_label || 'Персонаж'}
+                      </strong>
+                    </li>
+                  ))}
+              </ul>
+            </section>
+                
+            <section>
+              <h2>Выбыли</h2>
+                
+              {lobby.players.some((player) => player.is_eliminated) ? (
+                <ul className="lobby-player-list">
+                  {lobby.players
+                    .filter((player) => player.is_eliminated)
+                    .map((player) => (
+                      <li className="lobby-player is-eliminated" key={player.id}>
+                        <span>{player.name}</span>
+                        <span className="card-id">
+                          Раунд {player.eliminated_round}
+                        </span>
+                      </li>
+                    ))}
+                </ul>
+              ) : (
+                <p className="muted">Никто не выбыл.</p>
+              )}
             </section>
           </section>
         </main>

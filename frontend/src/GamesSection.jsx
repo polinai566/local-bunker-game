@@ -453,7 +453,7 @@ function GamesSection({ token, cards, onSessionExpired }) {
       if (
         typeof importedGame.apocalypse_text !== 'string' ||
         !Number.isInteger(importedGame.num_players) ||
-        importedGame.num_players <= 0 ||
+        importedGame.num_players <= 2 ||
         !Number.isInteger(importedGame.end_threshold) ||
         importedGame.end_threshold < 0 ||
         importedGame.end_threshold >= importedGame.num_players ||
@@ -559,7 +559,7 @@ function GamesSection({ token, cards, onSessionExpired }) {
                 id="num-players"
                 name="num_players"
                 type="number"
-                min="1"
+                min="2"
                 step="1"
                 value={gameForm.num_players}
                 onChange={handleGameFormChange}
@@ -840,6 +840,10 @@ function GamesSection({ token, cards, onSessionExpired }) {
 
                     <strong>Порог завершения</strong>
                     <p>{game.end_threshold}</p>
+                    <p className="field-hint">
+                      Игра завершится, когда число оставшихся игроков станет не больше
+                      этого значения. При значении 0 — когда останется один игрок.
+                    </p>
 
                     {game.endings.length > 0 && (
                       <>

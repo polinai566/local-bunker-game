@@ -127,6 +127,20 @@ class GameJoinRequest(BaseModel):
     name: PlayerName
 
 
+class CastVoteRequest(GameJoinRequest):
+    target_player_id: PositiveInt
+
+
+class ResolveVotingRequest(GameJoinRequest):
+    tie_break_player_id: PositiveInt | None = None
+
+
+class VotingResultRead(BaseModel):
+    player_id: int
+    player_name: str
+    vote_count: int
+
+
 class RevealCategoryRequest(GameJoinRequest):
     category_key: Literal[
         "biology",
@@ -155,9 +169,14 @@ class GameJoinResponse(BaseModel):
 
 
 class LobbyPlayerRead(BaseModel):
+    id: int
     name: str
     is_online: bool
-    character_card_label: str | None = None 
+
+    is_eliminated: bool = False
+    eliminated_round: int | None = None
+
+    character_card_label: str | None = None
     revealed_fields: list[RevealedCardFieldRead] = Field(
         default_factory=list
     )
@@ -184,8 +203,18 @@ class GameStateRead(GameLobbyRead):
     apocalypse_text: str | None = None
     all_players_revealed: bool = False
 
-    character_card: CharacterCardRead | None = None
+    current_player_has_voted: bool = False
+    votes_submitted: int = 0
+    votes_required: int = 0
+    voting_complete: bool = False
+    voting_results: list[VotingResultRead] = Field(
+        default_factory=list
+    )
 
+    last_eliminated_player_name: str | None = None
+    ending_text: str | None = None
+
+    character_card: CharacterCardRead | None = None
     character_assignments: list[PlayerCharacterCardRead] | None = None
 
 
@@ -219,7 +248,7 @@ class GameCreate(BaseModel):
     code: GameCode
     apocalypse_text: GameText
 
-    num_players: int = Field(gt=0)
+    num_players: int = Field(gt=2)
     end_threshold: int = Field(ge=0)
 
     character_card_ids: list[PositiveInt] = Field(min_length=1)

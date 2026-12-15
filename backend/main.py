@@ -17,7 +17,7 @@ from auth import (
     revoke_admin_session,
 )
 from database import Base, engine, get_db
-from models import CharacterCard, Game, Player, utc_now
+from models import CharacterCard, Game, Player, Vote, utc_now
 from schemas import (
     AdminLoginRequest,
     AdminLoginResponse,
@@ -35,6 +35,9 @@ from schemas import (
     GameStateRead,
     RevealCategoryRequest,
     RevealedCardFieldRead,
+    CastVoteRequest,
+    ResolveVotingRequest,
+    VotingResultRead,
 )
 
 @asynccontextmanager
@@ -111,6 +114,48 @@ def _build_revealed_fields(player: Player):
         )
         if index in revealed_indices
     ]
+
+
+def _build_ending_text(game: Game, players: list[Player]) -> str:
+    survivor_card_ids = {
+        player.character_card_id
+        for player in players
+        if not player.is_eliminated
+        and player.character_card_id is not None
+    }
+
+    eliminated_card_ids = {
+        player.character_card_id
+        for player in players
+        if player.is_eliminated
+        and player.character_card_id is not None
+    }
+
+    for ending in game.endings or []:
+        must_include = set(
+            ending.get("must_include_card_ids", [])
+        )
+        must_exclude = set(
+            ending.get("must_exclude_card_ids", [])
+        )
+
+        if (
+            must_include.issubset(survivor_card_ids)
+            and must_exclude.issubset(eliminated_card_ids)
+        ):
+            return ending["text"]
+
+    survivor_names = [
+        player.name
+        for player in players
+        if not player.is_eliminated
+    ]
+
+    return (
+        "Порог завершения достигнут. "
+        f"В бункере остаются: {', '.join(survivor_names) or 'никого'}. "
+        "Ни одна из настроенных концовок не подошла."
+    )
 
 
 # Health checks
@@ -589,6 +634,12 @@ def start_game(
             player for player in players if not player.is_host
         ]
 
+        if game.num_players < 2:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Для игры необходимо минимум два игрока",
+            )
+
         if len(regular_players) != game.num_players:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -1003,6 +1054,315 @@ def start_voting(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+@app.post(
+    "/api/games/vote",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def cast_vote(
+    data: CastVoteRequest,
+    db: Session = Depends(get_db),
+):
+    normalized_code = data.code.strip().upper()
+    normalized_name = data.name.strip().casefold()
+
+    with join_lock:
+        game = db.scalar(
+            select(Game).where(Game.code == normalized_code)
+        )
+
+        if game is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Игра не найдена",
+            )
+
+        if (
+            game.status != "active"
+            or game.current_phase != "voting"
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="Сейчас голосование недоступно",
+            )
+
+        players = db.scalars(
+            select(Player)
+            .where(Player.game_id == game.id)
+            .order_by(Player.id)
+        ).all()
+
+        current_player = next(
+            (
+                player for player in players
+                if player.name.casefold() == normalized_name
+            ),
+            None,
+        )
+
+        if current_player is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Игрок не найден",
+            )
+
+        if current_player.is_host:
+            raise HTTPException(
+                status_code=403,
+                detail="Ведущий не участвует в голосовании",
+            )
+
+        if current_player.is_eliminated:
+            raise HTTPException(
+                status_code=409,
+                detail="Выбывший игрок не может голосовать",
+            )
+
+        active_players = [
+            player
+            for player in players
+            if not player.is_host and not player.is_eliminated
+        ]
+
+        if len(active_players) < 2:
+            raise HTTPException(
+                status_code=409,
+                detail="Для голосования нужны минимум два активных игрока",
+            )
+
+        target_player = next(
+            (
+                player for player in players
+                if player.id == data.target_player_id
+            ),
+            None,
+        )
+
+        if target_player is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Игрок для голосования не найден",
+            )
+
+        if target_player.id == current_player.id:
+            raise HTTPException(
+                status_code=400,
+                detail="Нельзя голосовать за себя",
+            )
+
+        if target_player.is_host or target_player.is_eliminated:
+            raise HTTPException(
+                status_code=409,
+                detail="Нельзя голосовать за этого участника",
+            )
+
+        existing_vote = db.scalar(
+            select(Vote).where(
+                Vote.game_id == game.id,
+                Vote.round == game.current_round,
+                Vote.voter_player_id == current_player.id,
+            )
+        )
+
+        if existing_vote is not None:
+            raise HTTPException(
+                status_code=409,
+                detail="Вы уже проголосовали в этом раунде",
+            )
+
+        db.add(
+            Vote(
+                game_id=game.id,
+                round=game.current_round,
+                voter_player_id=current_player.id,
+                target_player_id=target_player.id,
+            )
+        )
+
+        try:
+            db.commit()
+        except IntegrityError as exc:
+            db.rollback()
+            raise HTTPException(
+                status_code=409,
+                detail="Вы уже проголосовали в этом раунде",
+            ) from exc
+
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@app.post(
+    "/api/games/resolve-voting",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def resolve_voting(
+    data: ResolveVotingRequest,
+    db: Session = Depends(get_db),
+):
+    normalized_code = data.code.strip().upper()
+    normalized_name = data.name.strip().casefold()
+
+    with join_lock:
+        game = db.scalar(
+            select(Game).where(Game.code == normalized_code)
+        )
+
+        if game is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Игра не найдена",
+            )
+
+        if (
+            game.status != "active"
+            or game.current_phase != "voting"
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="Сейчас нельзя подвести итоги голосования",
+            )
+
+        players = db.scalars(
+            select(Player)
+            .where(Player.game_id == game.id)
+            .order_by(Player.id)
+        ).all()
+
+        current_player = next(
+            (
+                player for player in players
+                if player.name.casefold() == normalized_name
+            ),
+            None,
+        )
+
+        if current_player is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Игрок не найден",
+            )
+
+        if not current_player.is_host:
+            raise HTTPException(
+                status_code=403,
+                detail="Только ведущий может объявить результат",
+            )
+
+        active_players = [
+            player
+            for player in players
+            if not player.is_host and not player.is_eliminated
+        ]
+
+        if len(active_players) < 2:
+            raise HTTPException(
+                status_code=409,
+                detail="Недостаточно активных игроков для голосования",
+            )
+
+        active_player_ids = {
+            player.id for player in active_players
+        }
+
+        round_votes = db.scalars(
+            select(Vote).where(
+                Vote.game_id == game.id,
+                Vote.round == game.current_round,
+            )
+        ).all()
+
+        votes_by_voter = {}
+
+        for vote in round_votes:
+            if vote.voter_player_id not in active_player_ids:
+                continue
+
+            if (
+                vote.target_player_id not in active_player_ids
+                or vote.target_player_id == vote.voter_player_id
+            ):
+                raise HTTPException(
+                    status_code=409,
+                    detail="Обнаружен некорректный голос",
+                )
+
+            votes_by_voter[vote.voter_player_id] = vote
+
+        if len(votes_by_voter) != len(active_players):
+            raise HTTPException(
+                status_code=409,
+                detail="Ещё не все активные игроки проголосовали",
+            )
+
+        vote_counts = {
+            player.id: 0
+            for player in active_players
+        }
+
+        for vote in votes_by_voter.values():
+            vote_counts[vote.target_player_id] += 1
+
+        highest_vote_count = max(vote_counts.values())
+
+        leading_player_ids = [
+            player_id
+            for player_id, count in vote_counts.items()
+            if count == highest_vote_count
+        ]
+
+        if len(leading_player_ids) == 1:
+            eliminated_player_id = leading_player_ids[0]
+
+            if (
+                data.tie_break_player_id is not None
+                and data.tie_break_player_id != eliminated_player_id
+            ):
+                raise HTTPException(
+                    status_code=422,
+                    detail="Для этого голосования выбор при ничьей не нужен",
+                )
+        else:
+            if data.tie_break_player_id not in leading_player_ids:
+                raise HTTPException(
+                    status_code=409,
+                    detail=(
+                        "Ничья. Ведущий должен выбрать одного "
+                        "из игроков с наибольшим количеством голосов"
+                    ),
+                )
+
+            eliminated_player_id = data.tie_break_player_id
+
+        eliminated_player = next(
+            player
+            for player in active_players
+            if player.id == eliminated_player_id
+        )
+
+        eliminated_player.is_eliminated = True
+        eliminated_player.eliminated_round = game.current_round
+
+        remaining_players = [
+            player
+            for player in active_players
+            if player.id != eliminated_player_id
+        ]
+
+        finish_threshold = max(1, game.end_threshold)
+
+        if len(remaining_players) <= finish_threshold:
+            game.ending_text = _build_ending_text(game, players)
+            game.status = "finished"
+            game.current_phase = "finished"
+            game.finished_at = utc_now()
+        else:
+            game.current_round += 1
+            game.current_phase = "reveal"
+
+        db.commit()
+
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @app.get(
     "/api/games/state",
     response_model=GameStateRead,
@@ -1090,6 +1450,87 @@ def get_game_state(
         )
     )
 
+    current_player_has_voted = False
+    votes_submitted = 0
+    votes_required = 0
+    voting_complete = False
+    voting_results = []
+
+    if game.current_phase == "voting":
+        active_player_ids = {
+            player.id for player in active_players
+        }
+
+        votes_required = len(active_player_ids)
+
+        round_votes = db.scalars(
+            select(Vote).where(
+                Vote.game_id == game.id,
+                Vote.round == game.current_round,
+            )
+        ).all()
+
+        valid_votes = [
+            vote
+            for vote in round_votes
+            if (
+                vote.voter_player_id in active_player_ids
+                and vote.target_player_id in active_player_ids
+            )
+        ]
+
+        voted_player_ids = {
+            vote.voter_player_id
+            for vote in valid_votes
+        }
+
+        votes_submitted = len(voted_player_ids)
+
+        current_player_has_voted = (
+            current_player.id in voted_player_ids
+        )
+
+        voting_complete = (
+            votes_required > 0
+            and votes_submitted == votes_required
+        )
+
+        if voting_complete:
+            vote_counts = {
+                player.id: 0
+                for player in active_players
+            }
+
+            for vote in valid_votes:
+                vote_counts[vote.target_player_id] += 1
+
+            sorted_players = sorted(
+                active_players,
+                key=lambda player: (
+                    -vote_counts[player.id],
+                    player.name.casefold(),
+                ),
+            )
+
+            voting_results = [
+                VotingResultRead(
+                    player_id=player.id,
+                    player_name=player.name,
+                    vote_count=vote_counts[player.id],
+                )
+                for player in sorted_players
+            ]
+
+    last_eliminated_player = max(
+        (
+            player
+            for player in regular_players
+            if player.eliminated_round is not None
+        ),
+        key=lambda player: player.eliminated_round,
+        default=None,
+    )
+
     return GameStateRead(
         code=game.code,
         status=game.status,
@@ -1101,14 +1542,19 @@ def get_game_state(
 
         players=[
             LobbyPlayerRead(
+                id=player.id,
                 name=player.name,
                 is_online=player.id in online_player_ids,
+                is_eliminated=player.is_eliminated,
+                eliminated_round=player.eliminated_round,
+
                 character_card_label=(
                     player.character_card.label
                     if all_cards_assigned
                     and player.character_card is not None
                     else None
                 ),
+
                 revealed_fields=_build_revealed_fields(player),
             )
             for player in regular_players
@@ -1138,6 +1584,20 @@ def get_game_state(
             if all_cards_assigned and current_player.is_host
             else None
         ),
+
+        current_player_has_voted=current_player_has_voted,
+        votes_submitted=votes_submitted,
+        votes_required=votes_required,
+        voting_complete=voting_complete,
+        voting_results=voting_results,
+
+        last_eliminated_player_name=(
+            last_eliminated_player.name
+            if last_eliminated_player is not None
+            else None
+        ),
+
+        ending_text=game.ending_text,
     )
 
 
@@ -1213,8 +1673,11 @@ def get_game_lobby(
         joined_players_count=len(regular_players),
         players=[
             LobbyPlayerRead(
+                id=player.id,
                 name=player.name,
                 is_online=player.id in online_player_ids,
+                is_eliminated=player.is_eliminated,
+                eliminated_round=player.eliminated_round,
             )
             for player in regular_players
         ],
