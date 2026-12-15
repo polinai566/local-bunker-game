@@ -1,63 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { CARD_FIELDS } from './constants/characterFields.js'
+import { downloadJsonFile } from './utils/downloadJsonFile.js'
+import { getErrorMessage } from './utils/getErrorMessage.js'
 import GamesSection from './GamesSection.jsx'
 import './App.css'
 
 const TOKEN_KEY = 'adminToken'
 
-const CARD_FIELDS = [
-  { name: 'label', label: 'Название карточки' },
-  { name: 'biology', label: 'Биология' },
-  { name: 'profession', label: 'Профессия' },
-  { name: 'physical_health', label: 'Физическое здоровье' },
-  { name: 'mental_health', label: 'Психологическое здоровье' },
-  { name: 'character', label: 'Характер' },
-  { name: 'baggage', label: 'Багаж' },
-  { name: 'hobby', label: 'Хобби' },
-  { name: 'extra', label: 'Дополнительная информация' },
-]
-
 const EMPTY_FORM = Object.fromEntries(
   CARD_FIELDS.map((field) => [field.name, '']),
 )
-
-function downloadJsonFile(filename, data) {
-  const blob = new Blob(
-    [JSON.stringify(data, null, 2)],
-    { type: 'application/json;charset=utf-8' },
-  )
-
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-
-  link.href = url
-  link.download = filename
-
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-
-  window.setTimeout(() => URL.revokeObjectURL(url), 0)
-}
-
-async function getErrorMessage(response, fallback) {
-  try {
-    const data = await response.json()
-
-    if (typeof data.detail === 'string') {
-      return data.detail
-    }
-
-    if (Array.isArray(data.detail)) {
-      return data.detail
-        .map((item) => item.msg)
-        .join('; ')
-    }
-
-    return fallback
-  } catch {
-    return fallback
-  }
-}
 
 function App() {
   const [authStatus, setAuthStatus] = useState('checking')

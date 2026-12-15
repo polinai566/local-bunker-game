@@ -1,18 +1,8 @@
-
 import { useEffect, useState } from 'react'
+import { CHARACTER_FIELDS } from './constants/characterFields.js'
+import { getErrorMessage } from './utils/getErrorMessage.js'
 
 const PLAYER_SESSION_KEY = 'bunkerPlayerSession'
-
-const CHARACTER_FIELDS = [
-  { key: 'biology', label: 'Биология' },
-  { key: 'profession', label: 'Профессия' },
-  { key: 'physical_health', label: 'Физическое здоровье' },
-  { key: 'mental_health', label: 'Психологическое здоровье' },
-  { key: 'character', label: 'Характер' },
-  { key: 'baggage', label: 'Багаж' },
-  { key: 'hobby', label: 'Хобби' },
-  { key: 'extra', label: 'Дополнительная информация' },
-]
 
 function CharacterCardFields({ card }) {
   return (
@@ -39,24 +29,6 @@ function ApocalypseDetails({ text }) {
       </div>
     </details>
   )
-}
-
-async function getErrorMessage(response, fallback) {
-  try {
-    const data = await response.json()
-
-    if (typeof data.detail === 'string') {
-      return data.detail
-    }
-
-    if (Array.isArray(data.detail)) {
-      return data.detail.map((item) => item.msg).join('; ')
-    }
-
-    return fallback
-  } catch {
-    return fallback
-  }
 }
 
 function HomePage() {

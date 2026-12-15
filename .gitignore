@@ -24,3 +24,5 @@ dist/
 # Logs and OS
 *.log
 .DS_Store
+
+temp.md
