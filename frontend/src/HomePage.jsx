@@ -2,34 +2,23 @@ import { useEffect, useState } from 'react'
 import { CHARACTER_FIELDS } from './constants/characterFields.js'
 import { getErrorMessage } from './utils/getErrorMessage.js'
 
+import {
+  SessionRestoringScreen,
+} from './components/game/GameShared.jsx'
+
+import {
+  LobbyScreen,
+  ApocalypseScreen,
+  CharacterIntroScreen,
+} from './components/game/LobbyScreens.jsx'
+
+import RevealScreen from './components/game/RevealScreen.jsx'
+import VotingScreen from './components/game/VotingScreen.jsx'
+import FinishedScreen from './components/game/FinishedScreen.jsx'
+import JoinScreen from './components/game/JoinScreen.jsx'
+import UnknownPhaseScreen from './components/game/UnknownPhaseScreen.jsx'
+
 const PLAYER_SESSION_KEY = 'bunkerPlayerSession'
-
-function CharacterCardFields({ card }) {
-  return (
-    <dl className="card-values">
-      {CHARACTER_FIELDS.map((field) => (
-        <div className="card-value" key={field.key}>
-          <dt>{field.label}</dt>
-          <dd>{card[field.key]}</dd>
-        </div>
-      ))}
-    </dl>
-  )
-}
-
-function ApocalypseDetails({ text }) {
-  if (!text) return null
-
-  return (
-    <details className="game-details">
-      <summary>Описание апокалипсиса</summary>
-
-      <div className="game-description">
-        <p>{text}</p>
-      </div>
-    </details>
-  )
-}
 
 function HomePage() {
   const [gameCode, setGameCode] = useState('')
@@ -725,983 +714,89 @@ function HomePage() {
       </header>
 
       {restoringSession ? (
-        <main className="login-layout">
-          <p className="loading-message">
-            Восстановление подключения...
-          </p>
-        </main>
+        <SessionRestoringScreen />
       ) : lobby?.current_phase === 'lobby' ? (
-        <main className="lobby-layout">
-          <section className="panel lobby-panel">
-            <div className="lobby-heading">
-              <div>
-                <p className="eyebrow">ИГРОВАЯ КОМНАТА</p>
-                <h1>
-                  {lobby.current_player_is_host
-                    ? 'Комната ведущего'
-                    : 'Комната ожидания'}
-                </h1>
-                <p className="muted">
-                  {lobby.current_player_is_host
-                    ? 'Вы вошли как ведущий.'
-                    : `Вы вошли как ${lobby.current_player_name}.`}
-                </p>
-              </div>
-
-              <div className="lobby-code">
-                <span>Код игры</span>
-                <strong>{lobby.code}</strong>
-              </div>
-            </div>
-
-            {lobby.current_player_is_host && (
-              <section>
-                <h2>Описание апокалипсиса</h2>
-
-                <div className="game-description">
-                  <p>{lobby.apocalypse_text}</p>
-                </div>
-              </section>
-            )}
-
-            <section>
-              <div className="lobby-section-heading">
-                <h2>Участники</h2>
-                <span className="lobby-counter">
-                  {lobby.joined_players_count} / {lobby.num_players}
-                </span>
-              </div>
-
-              {lobby.players.length === 0 ? (
-                <p className="muted">
-                  Пока никто из игроков не подключился.
-                </p>
-              ) : (
-                <ul className="lobby-player-list">
-                  {lobby.players.map((player) => (
-                    <li
-                      className="lobby-player"
-                      key={player.name}
-                    >
-                      <div className="lobby-player-name">
-                        <span>{player.name}</span>
-
-                        {player.name === lobby.current_player_name && (
-                          <span className="lobby-you">Вы</span>
-                        )}
-                      </div>
-
-                      <span
-                        className={`lobby-presence ${
-                          player.is_online ? 'is-online' : ''
-                        }`}
-                      >
-                        {player.is_online ? 'В сети' : 'Не в сети'}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-
-            {connectionError && (
-              <p className="lobby-connection-warning" role="status">
-                {connectionError}
-              </p>
-            )}
-
-            {lobby.current_player_is_host ? (
-              <>
-                <div className="lobby-waiting">
-                  Игроки подключились: {lobby.joined_players_count} / {lobby.num_players}
-                  <br />
-                  Игроки в сети: {onlinePlayersCount} / {lobby.num_players}
-                  <br />
-                  Ведущий: {currentPlayerOnline ? 'В сети' : 'Не в сети'}
-                </div>
-
-                {gameActionError && (
-                  <div className="alert alert-error" role="alert">
-                    {gameActionError}
-                  </div>
-                )}
-
-                <button
-                  type="button"
-                  className="button button-primary button-full"
-                  onClick={handleStartGame}
-                  disabled={!canStartGame}
-                >
-                  {startingGame ? 'Начинаем игру...' : 'Начать игру'}
-                </button>
-
-                {!canStartGame && !startingGame && (
-                  <p className="field-hint">
-                    {connectionError
-                      ? 'Нет связи с сервером. Начало игры временно недоступно.'
-                      : lobby.joined_players_count !== lobby.num_players
-                        ? 'Дождитесь подключения всех игроков.'
-                        : !allPlayersOnline
-                          ? 'Все игроки должны находиться в сети.'
-                          : !currentPlayerOnline
-                            ? 'Ожидаем подтверждения присутствия ведущего.'
-                            : 'Начать игру пока невозможно.'}
-                  </p>
-                )}
-              </>
-            ) : (
-              <div className="lobby-waiting">
-                Ожидайте начала игры.
-              </div>
-            )}
-          </section>
-        </main>
+        <LobbyScreen
+          lobby={lobby}
+          onlinePlayersCount={onlinePlayersCount}
+          currentPlayerOnline={currentPlayerOnline}
+          canStartGame={canStartGame}
+          startingGame={startingGame}
+          onStartGame={handleStartGame}
+          connectionError={connectionError}
+          gameActionError={gameActionError}
+        />
       ) : lobby?.current_phase === 'apocalypse' ? (
-        <main className="lobby-layout">
-          <section className="panel lobby-panel">
-            <div className="lobby-heading">
-              <div>
-                <p className="eyebrow">ИГРОВАЯ КОМНАТА</p>
-
-                <h1>Апокалипсис</h1>
-
-                <p className="muted">
-                  {lobby.current_player_is_host
-                    ? 'Вы вошли как ведущий.'
-                    : `Вы вошли как ${lobby.current_player_name}.`}
-                </p>
-              </div>
-
-              <div className="lobby-code">
-                <span>Код игры</span>
-                <strong>{lobby.code}</strong>
-              </div>
-            </div>
-
-            <section>
-              <h2>Описание апокалипсиса</h2>
-
-              <div className="game-description">
-                <p>
-                  {lobby.apocalypse_text ||
-                    'Описание апокалипсиса пока недоступно.'}
-                </p>
-              </div>
-            </section>
-
-            {connectionError && (
-              <p className="lobby-connection-warning" role="status">
-                {connectionError}
-              </p>
-            )}
-
-            {lobby.current_player_is_host ? (
-              <>
-                <div className="lobby-waiting">
-                  Когда участники ознакомятся с апокалипсисом,
-                  распределите карточки персонажей.
-                </div>
-
-                {gameActionError && (
-                  <div className="alert alert-error" role="alert">
-                    {gameActionError}
-                  </div>
-                )}
-
-                <button
-                  type="button"
-                  className="button button-primary button-full"
-                  onClick={handleAssignCharacters}
-                  disabled={assigningCharacters}
-                >
-                  {assigningCharacters
-                    ? 'Распределяем карточки...'
-                    : 'Раздать карточки'}
-                </button>
-              </>
-            ) : (
-              <div className="lobby-waiting">
-                Ознакомьтесь с описанием апокалипсиса.
-                Ожидайте, пока ведущий распределит персонажей.
-              </div>
-            )}
-          </section>
-        </main>
+        <ApocalypseScreen
+          lobby={lobby}
+          connectionError={connectionError}
+          gameActionError={gameActionError}
+          assigningCharacters={assigningCharacters}
+          onAssignCharacters={handleAssignCharacters}
+        />
       ) : lobby?.current_phase === 'character_intro' ? (
-        <main className="lobby-layout">
-          <section className="panel lobby-panel">
-            <div className="lobby-heading">
-              <div>
-                <p className="eyebrow">ИГРОВАЯ КОМНАТА</p>
-
-                <h1>Знакомство с персонажем</h1>
-
-                <p className="muted">
-                  {lobby.current_player_is_host
-                    ? 'Вы вошли как ведущий.'
-                    : `Вы вошли как ${lobby.current_player_name}.`}
-                </p>
-              </div>
-
-              <div className="lobby-code">
-                <span>Код игры</span>
-                <strong>{lobby.code}</strong>
-              </div>
-            </div>
-
-            <ApocalypseDetails text={lobby.apocalypse_text} />
-
-            {lobby.current_player_is_host ? (
-              <section>
-                <h2>Карточки персонажей</h2>
-
-                <div className="card-list">
-                  {(lobby.character_assignments || []).map(
-                    (assignment) => (
-                      <details
-                        className="character-card"
-                        key={assignment.player_name}
-                      >
-                        <summary>
-                          <span className="card-summary-title">
-                            {assignment.player_name}
-                            {' — '}
-                            {assignment.character_card.label}
-                          </span>
-                        </summary>
-
-                        <div className="card-details">
-                          <CharacterCardFields
-                            card={assignment.character_card}
-                          />
-                        </div>
-                      </details>
-                    ),
-                  )}
-                </div>
-              </section>
-            ) : (
-              <section>
-                <h2>Ваш персонаж</h2>
-
-                {lobby.character_card ? (
-                  <>
-                    <h3>
-                      {lobby.character_card.label}
-                    </h3>
-
-                    <CharacterCardFields
-                      card={lobby.character_card}
-                    />
-                  </>
-                ) : (
-                  <p className="muted">
-                    Ваша карточка пока недоступна.
-                  </p>
-                )}
-              </section>
-            )}
-
-            <section>
-              <h2>Персонажи участников</h2>
-
-              <ul className="lobby-player-list">
-                {lobby.players.map((player) => (
-                  <li
-                    className="lobby-player"
-                    key={player.name}
-                  >
-                    <div className="lobby-player-name">
-                      <span>{player.name}</span>
-
-                      {player.name === lobby.current_player_name && (
-                        <span className="lobby-you">
-                          Вы
-                        </span>
-                      )}
-                    </div>
-
-                    <strong>
-                      {player.character_card_label || 'Не назначен'}
-                    </strong>
-                  </li>
-                ))}
-              </ul>
-            </section>
-
-            {connectionError && (
-              <p
-                className="lobby-connection-warning"
-                role="status"
-              >
-                {connectionError}
-              </p>
-            )}
-
-            {lobby.current_player_is_host ? (
-              <>
-                <div className="lobby-waiting">
-                  Участники могут ознакомиться со своими персонажами.
-                  Когда все будут готовы, начните первый раунд.
-                </div>
-
-                {gameActionError && (
-                  <div className="alert alert-error" role="alert">
-                    {gameActionError}
-                  </div>
-                )}
-
-                <button
-                  type="button"
-                  className="button button-primary button-full"
-                  onClick={handleStartReveal}
-                  disabled={startingReveal}
-                >
-                  {startingReveal
-                    ? 'Начинаем раскрытие...'
-                    : 'Начать раскрытие'}
-                </button>
-              </>
-            ) : (
-              <div className="lobby-waiting">
-                Изучите свою карточку.
-              </div>
-            )}
-          </section>
-        </main>
+        <CharacterIntroScreen
+          lobby={lobby}
+          connectionError={connectionError}
+          gameActionError={gameActionError}
+          startingReveal={startingReveal}
+          onStartReveal={handleStartReveal}
+        />
       ) : lobby?.current_phase === 'reveal' ? (
-        <main className="lobby-layout">
-          <section className="panel lobby-panel">
-            <div className="lobby-heading">
-              <div>
-                <p className="eyebrow">ИГРОВАЯ КОМНАТА</p>
-                <h1>Раскрытие карточек</h1>
-                <p className="muted">
-                  Раунд {lobby.current_round}
-                </p>
-              </div>
-
-              <div className="lobby-code">
-                <span>Код игры</span>
-                <strong>{lobby.code}</strong>
-              </div>
-            </div>
-
-            <ApocalypseDetails text={lobby.apocalypse_text} />
-
-            {lobby.last_eliminated_player_name && (
-              <div className="lobby-waiting">
-                В прошлом раунде из бункера выбыл(а):{' '}
-                {lobby.last_eliminated_player_name}.
-              </div>
-            )}
-
-            {connectionError && (
-              <p className="lobby-connection-warning" role="status">
-                {connectionError}
-              </p>
-            )}
-
-            {gameActionError && (
-              <div className="alert alert-error" role="alert">
-                {gameActionError}
-              </div>
-            )}
-
-            {lobby.current_player_is_host ? (
-              <>
-                <section>
-                  <h2>Карточки персонажей</h2>
-            
-                  <div className="card-list">
-                    {(lobby.character_assignments || []).map(
-                      (assignment) => {
-                        const player = lobby.players.find(
-                          (item) => item.name === assignment.player_name,
-                        )
-                      
-                        return (
-                          <details
-                            className="character-card"
-                            key={assignment.player_name}
-                          >
-                            <summary>
-                              <span className="card-summary-title">
-                                {assignment.player_name}
-                                {' — '}
-                                {assignment.character_card.label}
-                              </span>
-                            </summary>
-                        
-                            <div className="card-details">
-                              <CharacterCardFields
-                                card={assignment.character_card}
-                              />
-
-                              <p className="muted">
-                                Раскрыто характеристик:{' '}
-                                {player?.revealed_fields.length || 0}
-                              </p>
-                            </div>
-                          </details>
-                        )
-                      },
-                    )}
-                  </div>
-                </section>
-                  
-                <div className="lobby-waiting">
-                  {lobby.all_players_revealed
-                    ? 'Все игроки раскрыли характеристику. Можно начинать голосование.'
-                    : `Ожидаем: ${lobby.players
-                        .filter(
-                          (player) =>
-                            player.revealed_fields.length < lobby.current_round,
-                        )
-                        .map((player) => player.name)
-                        .join(', ')}`}
-                </div>
-                      
-                <button
-                  type="button"
-                  className="button button-primary button-full"
-                  onClick={handleStartVoting}
-                  disabled={!lobby.all_players_revealed || startingVoting}
-                >
-                  {startingVoting
-                    ? 'Переходим к голосованию...'
-                    : 'Перейти к голосованию'}
-                </button>
-              </>
-            ) : (
-              <>
-                <section>
-                  <h2>Ваш персонаж</h2>
-            
-                  {lobby.character_card ? (
-                    <>
-                      <h3>{lobby.character_card.label}</h3>
-                      <CharacterCardFields card={lobby.character_card} />
-                    </>
-                  ) : (
-                    <p className="muted">
-                      Карточка персонажа недоступна.
-                    </p>
-                  )}
-                </section>
-                
-                <section>
-                  <h2>Выберите характеристику для раскрытия</h2>
-                
-                  <p className="muted">
-                    В этом раунде можно раскрыть одну новую характеристику.
-                  </p>
-                
-                  <dl className="card-values">
-                    {CHARACTER_FIELDS.map((field) => {
-                      const alreadyRevealed =
-                        currentPlayerRevealedFields.some(
-                          (item) => item.key === field.key,
-                        )
-                      
-                      return (
-                        <div className="card-value" key={field.key}>
-                          <dt>{field.label}</dt>
-                          <dd>
-                            {alreadyRevealed ? (
-                              'Раскрыто'
-                            ) : (
-                              <button
-                                type="button"
-                                className="button button-secondary button-small"
-                                onClick={() =>
-                                  handleRevealCategory(field.key)
-                                }
-                                disabled={
-                                  hasRevealedThisRound ||
-                                  revealingCategory !== null
-                                }
-                              >
-                                {revealingCategory === field.key
-                                  ? 'Раскрываем...'
-                                  : 'Раскрыть'}
-                              </button>
-                            )}
-                          </dd>
-                        </div>
-                      )
-                    })}
-                  </dl>
-                  
-                  {hasRevealedThisRound && (
-                    <p className="lobby-waiting">
-                      Вы уже раскрыли характеристику в этом раунде.
-                      Ожидайте остальных участников.
-                    </p>
-                  )}
-                </section>
-              </>
-            )}
-
-            <section>
-              <h2>Открытые характеристики участников</h2>
-          
-              <div className="card-list">
-                {lobby.players.map((player) => (
-                  <details
-                    className="character-card"
-                    key={player.name}
-                  >
-                    <summary>
-                      <span className="card-summary-title">
-                        {player.name}
-                      </span>
-                      <span className="card-id">
-                        {player.revealed_fields.length} раскрыто
-                      </span>
-                    </summary>
-                
-                    <div className="card-details">
-                      {player.revealed_fields.length === 0 ? (
-                        <p className="muted">
-                          Пока ничего не раскрыто.
-                        </p>
-                      ) : (
-                        <dl className="card-values">
-                          {player.revealed_fields.map((field) => (
-                            <div className="card-value" key={field.key}>
-                              <dt>{field.label}</dt>
-                              <dd>{field.value}</dd>
-                            </div>
-                          ))}
-                        </dl>
-                      )}
-                    </div>
-                  </details>
-                ))}
-              </div>
-            </section>
-          </section>
-        </main>
+        <RevealScreen
+          lobby={lobby}
+          connectionError={connectionError}
+          gameActionError={gameActionError}
+          currentPlayerRevealedFields={currentPlayerRevealedFields}
+          hasRevealedThisRound={hasRevealedThisRound}
+          revealingCategory={revealingCategory}
+          startingVoting={startingVoting}
+          onRevealCategory={handleRevealCategory}
+          onStartVoting={handleStartVoting}
+        />
       ) : lobby?.current_phase === 'voting' ? (
-        <main className="lobby-layout">
-          <section className="panel lobby-panel">
-            <div className="lobby-heading">
-              <div>
-                <p className="eyebrow">ИГРОВАЯ КОМНАТА</p>
-                <h1>Голосование</h1>
-                <p className="muted">
-                  Раунд {lobby.current_round}
-                </p>
-              </div>
-
-              <div className="lobby-code">
-                <span>Код игры</span>
-                <strong>{lobby.code}</strong>
-              </div>
-            </div>
-
-            <ApocalypseDetails text={lobby.apocalypse_text} />
-
-            {connectionError && (
-              <p className="lobby-connection-warning" role="status">
-                {connectionError}
-              </p>
-            )}
-
-            {gameActionError && (
-              <div className="alert alert-error" role="alert">
-                {gameActionError}
-              </div>
-            )}
-
-            <div className="voting-progress">
-              <span>Получено голосов</span>
-              <strong>
-                {lobby.votes_submitted} из {lobby.votes_required}
-              </strong>
-            </div>
-          
-            {lobby.current_player_is_host ? (
-              <>
-                <section>
-                  <h2>Участники голосования</h2>
-                  <p className="muted">
-                    Ведущий не голосует. Голоса участников скрыты до
-                    завершения голосования.
-                  </p>
-                </section>
-            
-                {!lobby.voting_complete ? (
-                  <div className="lobby-waiting">
-                    Ожидаем голоса всех активных игроков.
-                    Промежуточные результаты не показываются.
-                  </div>
-                ) : (
-                  <section>
-                    <h2>Результаты голосования</h2>
-                
-                    <ul className="vote-results-list">
-                      {voteResults.map((result) => (
-                        <li
-                          className={`vote-result-row ${
-                            result.vote_count === highestVoteCount
-                              ? 'is-leading'
-                              : ''
-                          }`}
-                          key={result.player_id}
-                        >
-                          <span>{result.player_name}</span>
-                          <strong>
-                            {result.vote_count}{' '}
-                            {result.vote_count === 1 ? 'голос' : 'голосов'}
-                          </strong>
-                        </li>
-                      ))}
-                    </ul>
-                    
-                    {hasVoteTie && (
-                      <div className="vote-select-group">
-                        <label htmlFor="tie-break-player">
-                          Ничья. Кого исключить?
-                        </label>
-                    
-                        <select
-                          id="tie-break-player"
-                          className="voting-select"
-                          value={tieBreakPlayerId}
-                          onChange={(event) =>
-                            setTieBreakPlayerId(event.target.value)
-                          }
-                        >
-                          <option value="">
-                            Выберите игрока
-                          </option>
-                        
-                          {leadingVoteCandidates.map((candidate) => (
-                            <option
-                              key={candidate.player_id}
-                              value={candidate.player_id}
-                            >
-                              {candidate.player_name}
-                            </option>
-                          ))}
-                        </select>
-                        
-                        <p className="field-hint">
-                          Выберите одного из участников с наибольшим
-                          количеством голосов.
-                        </p>
-                      </div>
-                    )}
-
-                    <button
-                      type="button"
-                      className="button button-primary button-full"
-                      onClick={handleResolveVoting}
-                      disabled={
-                        resolvingVoting ||
-                        (hasVoteTie && !tieBreakPlayerId)
-                      }
-                    >
-                      {resolvingVoting
-                        ? 'Объявляем результат...'
-                        : 'Объявить результат'}
-                    </button>
-                  </section>
-                )}
-              </>
-            ) : (
-              <>
-                {currentPlayerIsEliminated ? (
-                  <div className="lobby-waiting">
-                    Вы уже выбыли и больше не участвуете в голосовании.
-                  </div>
-                ) : lobby.current_player_has_voted ? (
-                  <div className="lobby-waiting">
-                    Ваш голос принят. Изменить его нельзя.
-                    Ожидайте остальных участников.
-                  </div>
-                ) : (
-                  <section>
-                    <h2>Кого исключить из бункера?</h2>
-                
-                    <p className="muted">
-                      Выберите одного участника. После отправки
-                      изменить голос будет нельзя.
-                    </p>
-                
-                    <div className="voting-target-grid">
-                      {activeVotingPlayers
-                        .filter(
-                          (player) =>
-                            player.name !== lobby.current_player_name,
-                        )
-                        .map((player) => (
-                          <label
-                            className={`voting-target-option ${
-                              selectedVoteTargetId === String(player.id)
-                                ? 'is-selected'
-                                : ''
-                            }`}
-                            key={player.id}
-                          >
-                            <input
-                              type="radio"
-                              name="vote-target"
-                              value={player.id}
-                              checked={
-                                selectedVoteTargetId === String(player.id)
-                              }
-                              onChange={(event) =>
-                                setSelectedVoteTargetId(event.target.value)
-                              }
-                            />
-
-                            <div className="voting-target-content">
-                              <strong className="voting-target-name">
-                                {player.name}
-                              </strong>
-                            
-                              {player.character_card_label && (
-                                <p className="muted">
-                                  {player.character_card_label}
-                                </p>
-                              )}
-
-                              {player.revealed_fields.length > 0 ? (
-                                <div className="voting-target-details">
-                                  {player.revealed_fields.map((field) => (
-                                    <p key={field.key}>
-                                      <strong>{field.label}:</strong>{' '}
-                                      {field.value}
-                                    </p>
-                                  ))}
-                                </div>
-                              ) : (
-                                <p className="muted">
-                                  Пока нет раскрытых характеристик.
-                                </p>
-                              )}
-                            </div>
-                          </label>
-                        ))}
-                    </div>
-                      
-                    <button
-                      type="button"
-                      className="button button-primary button-full"
-                      onClick={handleCastVote}
-                      disabled={!selectedVoteTargetId || submittingVote}
-                    >
-                      {submittingVote
-                        ? 'Отправляем голос...'
-                        : 'Подтвердить голос'}
-                    </button>
-                  </section>
-                )}
-
-                {lobby.voting_complete && (
-                  <section>
-                    <h2>Результаты голосования</h2>
-                
-                    <ul className="vote-results-list">
-                      {voteResults.map((result) => (
-                        <li
-                          className={`vote-result-row ${
-                            result.vote_count === highestVoteCount
-                              ? 'is-leading'
-                              : ''
-                          }`}
-                          key={result.player_id}
-                        >
-                          <span>{result.player_name}</span>
-                          <strong>
-                            {result.vote_count}{' '}
-                            {result.vote_count === 1 ? 'голос' : 'голосов'}
-                          </strong>
-                        </li>
-                      ))}
-                    </ul>
-                    
-                    <p className="field-hint">
-                      Все голоса приняты. Ведущий объявит итог голосования.
-                    </p>
-                  </section>
-                )}
-              </>
-            )}
-
-            {lobby.players.some((player) => player.is_eliminated) && (
-              <section>
-                <h2>Уже выбыли</h2>
-            
-                <ul className="lobby-player-list">
-                  {lobby.players
-                    .filter((player) => player.is_eliminated)
-                    .map((player) => (
-                      <li className="lobby-player is-eliminated" key={player.id}>
-                        <span>{player.name}</span>
-                        <span className="card-id">
-                          Раунд {player.eliminated_round}
-                        </span>
-                      </li>
-                    ))}
-                </ul>
-              </section>
-            )}
-          </section>
-        </main>
-      ) : (
-        lobby?.current_phase === 'finished' ||
-        lobby?.status === 'finished'
-      ) ? (
-        <main className="lobby-layout">
-          <section className="panel lobby-panel">
-            <div>
-              <p className="eyebrow">ИГРОВАЯ КОМНАТА</p>
-              <h1>Игра завершена</h1>
-              <p className="muted">
-                Код игры: {lobby.code}
-              </p>
-            </div>
-      
-            <ApocalypseDetails text={lobby.apocalypse_text} />
-      
-            <section>
-              <h2>Итог игры</h2>
-      
-              <div className="game-ending-text">
-                {lobby.ending_text ||
-                  'Игра была завершена без заданного текста концовки.'}
-              </div>
-            </section>
-                
-            <section>
-              <h2>Остались в бункере</h2>
-                
-              <ul className="lobby-player-list">
-                {lobby.players
-                  .filter((player) => !player.is_eliminated)
-                  .map((player) => (
-                    <li className="lobby-player" key={player.id}>
-                      <span>{player.name}</span>
-                      <strong>
-                        {player.character_card_label || 'Персонаж'}
-                      </strong>
-                    </li>
-                  ))}
-              </ul>
-            </section>
-                
-            <section>
-              <h2>Выбыли</h2>
-                
-              {lobby.players.some((player) => player.is_eliminated) ? (
-                <ul className="lobby-player-list">
-                  {lobby.players
-                    .filter((player) => player.is_eliminated)
-                    .map((player) => (
-                      <li className="lobby-player is-eliminated" key={player.id}>
-                        <span>{player.name}</span>
-                        <span className="card-id">
-                          Раунд {player.eliminated_round}
-                        </span>
-                      </li>
-                    ))}
-                </ul>
-              ) : (
-                <p className="muted">Никто не выбыл.</p>
-              )}
-            </section>
-          </section>
-        </main>
+        <VotingScreen
+          lobby={lobby}
+          connectionError={connectionError}
+          gameActionError={gameActionError}
+          activeVotingPlayers={activeVotingPlayers}
+          currentPlayerIsEliminated={currentPlayerIsEliminated}
+          voteResults={voteResults}
+          highestVoteCount={highestVoteCount}
+          hasVoteTie={hasVoteTie}
+          leadingVoteCandidates={leadingVoteCandidates}
+          tieBreakPlayerId={tieBreakPlayerId}
+          onTieBreakPlayerIdChange={setTieBreakPlayerId}
+          resolvingVoting={resolvingVoting}
+          selectedVoteTargetId={selectedVoteTargetId}
+          onSelectedVoteTargetIdChange={setSelectedVoteTargetId}
+          submittingVote={submittingVote}
+          onCastVote={handleCastVote}
+          onResolveVoting={handleResolveVoting}
+        />
+      ) : lobby?.current_phase === 'finished' || lobby?.status === 'finished' ? (
+        <FinishedScreen lobby={lobby} />
       ) : lobby ? (
-        <main className="lobby-layout">
-          <section className="panel lobby-panel">
-            <p className="eyebrow">ИГРОВАЯ КОМНАТА</p>
-
-            <h1>
-              {lobby.current_phase === 'finished'
-                ? 'Игра завершена'
-                : 'Игра продолжается'}
-            </h1>
-
-            <p className="muted">
-              Код игры: {lobby.code}
-            </p>
-
-            <p className="muted">
-              Текущий раунд: {lobby.current_round}
-            </p>
-
-            <ApocalypseDetails text={lobby.apocalypse_text} />
-
-            <p className="lobby-waiting">
-              Экран этой фазы пока не реализован.
-            </p>
-
-            {connectionError && (
-              <p className="lobby-connection-warning" role="status">
-                {connectionError}
-              </p>
-            )}
-          </section>
-        </main>
+        <UnknownPhaseScreen
+          lobby={lobby}
+          connectionError={connectionError}
+        />
       ) : (
-        <main className="login-layout">
-          <section className="login-card">
-            <p className="eyebrow">ИГРОВАЯ КОМНАТА</p>
-            <h1>Вход в игру</h1>
-            <p className="muted">
-              Введите код игры и своё имя, чтобы подключиться.
-            </p>
-
-            <form onSubmit={handleSubmit} className="login-form">
-              <label htmlFor="game-code">Код игры</label>
-              <input
-                id="game-code"
-                type="text"
-                value={gameCode}
-                onChange={(event) => {
-                  setGameCode(event.target.value)
-                  setError('')
-                }}
-                placeholder="Введите код игры"
-                required
-                autoComplete="off"
-              />
-
-              <label htmlFor="player-name">Имя игрока</label>
-              <input
-                id="player-name"
-                type="text"
-                value={playerName}
-                onChange={(event) => {
-                  setPlayerName(event.target.value)
-                  setError('')
-                }}
-                placeholder="Введите своё имя"
-                required
-                autoComplete="name"
-              />
-
-              {error && (
-                <div className="alert alert-error" role="alert">
-                  {error}
-                </div>
-              )}
-
-              <button
-                type="submit"
-                className="button button-primary button-full"
-                disabled={loading}
-              >
-                {loading ? 'Подключение...' : 'Войти в игру'}
-              </button>
-            </form>
-          </section>
-        </main>
+        <JoinScreen
+          gameCode={gameCode}
+          playerName={playerName}
+          loading={loading}
+          error={error}
+          onGameCodeChange={(value) => {
+            setGameCode(value)
+            setError('')
+          }}
+          onPlayerNameChange={(value) => {
+            setPlayerName(value)
+            setError('')
+          }}
+          onSubmit={handleSubmit}
+        />
       )}
     </div>
   )
