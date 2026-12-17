@@ -192,6 +192,7 @@ function HomePage() {
       lobby.status === 'finished' ||
       lobby.current_phase === 'finished'
 
+    const isLobbyPhase = lobby.current_phase === 'lobby'
     let cancelled = false
     let requestInProgress = false
 
@@ -204,7 +205,7 @@ function HomePage() {
       requestInProgress = true
 
       try {
-        if (!gameIsFinished) {
+        if (!gameIsFinished && isLobbyPhase) {
           const heartbeatResponse = await fetch('/api/games/heartbeat', {
             method: 'POST',
             headers: {

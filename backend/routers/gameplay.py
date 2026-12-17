@@ -173,10 +173,10 @@ def player_heartbeat(
             detail="Игра с таким кодом не найдена",
         )
 
-    if game.status != "active" or game.current_phase == "finished":
+    if game.status != "active" or game.current_phase != "lobby":
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Игра сейчас недоступна",
+            detail="Heartbeat доступен только в Lobby",
         )
 
     players = db.scalars(
