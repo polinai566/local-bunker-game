@@ -44,6 +44,7 @@ function HomePage() {
   const [selectedVoteTargetId, setSelectedVoteTargetId] = useState('')
   const [submittingVote, setSubmittingVote] = useState(false)
   const [resolvingVoting, setResolvingVoting] = useState(false)
+  const [revealingVotingResults, setRevealingVotingResults] = useState(false)
   const [tieBreakPlayerId, setTieBreakPlayerId] = useState('')
 
   const onlinePlayersCount = lobby
@@ -75,7 +76,10 @@ function HomePage() {
 
   const hasRevealedThisRound = Boolean(
     lobby &&
-    currentPlayerRevealedFields.length >= lobby.current_round
+    currentPlayerRevealedFields.length >= Math.min(
+      lobby.current_round,
+      CHARACTER_FIELDS.length,
+    )
   )
 
   const activeVotingPlayers = lobby
@@ -99,8 +103,8 @@ function HomePage() {
   )
 
   const hasVoteTie = Boolean(
-    lobby?.voting_complete &&
-    leadingVoteCandidates.length > 1
+      lobby?.voting_results_revealed &&
+      leadingVoteCandidates.length > 1
   )
 
   // Восстанавливаем Lobby после перезагрузки страницы.
@@ -350,6 +354,7 @@ function HomePage() {
     endpoint,
     fallback,
     setLoading,
+    payload = {},
   ) {
     if (!lobby?.current_player_is_host) {
       return
@@ -367,6 +372,7 @@ function HomePage() {
         body: JSON.stringify({
           code: lobby.code,
           name: lobby.current_player_name,
+          ...payload,
         }),
       })
 
@@ -483,11 +489,37 @@ function HomePage() {
     }
   }
 
-  function handleStartVoting() {
+  function handleStartVoting(force = false) {
     return handleHostPhaseAction(
       '/api/games/start-voting',
       'Не удалось начать голосование',
       setStartingVoting,
+      { force },
+    )
+  }
+
+  function handleRevealVotingResults(force = false) {
+    if (
+      !lobby?.current_player_is_host ||
+      revealingVotingResults
+    ) {
+      return
+    }
+
+    if (
+      force &&
+      !window.confirm(
+        'Завершить голосование без голосов всех участников? Неотправленные голоса будут считаться воздержанием.',
+      )
+    ) {
+      return
+    }
+
+    return handleHostPhaseAction(
+      '/api/games/reveal-voting-results',
+      'Не удалось объявить результаты голосования',
+      setRevealingVotingResults,
+      { force },
     )
   }
 
@@ -554,16 +586,20 @@ function HomePage() {
     }
   }
 
-  async function handleResolveVoting() {
+  async function handleResolveVoting(decision) {
     if (
       !lobby?.current_player_is_host ||
-      !lobby.voting_complete ||
+      !lobby.voting_results_revealed ||
       resolvingVoting
     ) {
       return
     }
 
-    if (hasVoteTie && !tieBreakPlayerId) {
+    if (
+      decision === 'eliminate' &&
+      hasVoteTie &&
+      !tieBreakPlayerId
+    ) {
       setGameActionError(
         'При ничьей выберите одного из лидирующих игроков.',
       )
@@ -582,9 +618,11 @@ function HomePage() {
         body: JSON.stringify({
           code: lobby.code,
           name: lobby.current_player_name,
-          tie_break_player_id: hasVoteTie
-            ? Number(tieBreakPlayerId)
-            : null,
+          decision,
+          tie_break_player_id:
+            decision === 'eliminate' && hasVoteTie
+              ? Number(tieBreakPlayerId)
+              : null,
         }),
       })
 
@@ -592,7 +630,7 @@ function HomePage() {
         throw new Error(
           await getErrorMessage(
             response,
-            'Не удалось объявить результат голосования',
+            'Не удалось обработать результат голосования',
           ),
         )
       }
@@ -631,7 +669,7 @@ function HomePage() {
     setError('')
     setLoading(true)
 
-    // Начинаем новое подключение.
+    // Новое подключение
     sessionStorage.removeItem(PLAYER_SESSION_KEY)
 
     try {
@@ -657,7 +695,7 @@ function HomePage() {
 
       const player = await joinResponse.json()
 
-      // Сохраняем подключение сразу после успешного входа.
+      // Сохранение подключения сразу после успешного входа
       sessionStorage.setItem(
         PLAYER_SESSION_KEY,
         JSON.stringify({
@@ -746,6 +784,7 @@ function HomePage() {
       ) : lobby?.current_phase === 'reveal' ? (
         <RevealScreen
           lobby={lobby}
+          currentPlayerIsEliminated={currentPlayerIsEliminated}
           connectionError={connectionError}
           gameActionError={gameActionError}
           currentPlayerRevealedFields={currentPlayerRevealedFields}
@@ -769,6 +808,8 @@ function HomePage() {
           tieBreakPlayerId={tieBreakPlayerId}
           onTieBreakPlayerIdChange={setTieBreakPlayerId}
           resolvingVoting={resolvingVoting}
+          revealingVotingResults={revealingVotingResults}
+          onRevealVotingResults={handleRevealVotingResults}
           selectedVoteTargetId={selectedVoteTargetId}
           onSelectedVoteTargetIdChange={setSelectedVoteTargetId}
           submittingVote={submittingVote}

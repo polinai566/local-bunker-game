@@ -6,7 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from database import get_db
-from models import CharacterCard, Game, Player, Vote, utc_now
+from models import ActionLog, CharacterCard, Game, Player, Vote, utc_now
 from schemas import (
     CastVoteRequest,
     GameJoinRequest,
@@ -18,6 +18,8 @@ from schemas import (
     ResolveVotingRequest,
     RevealCategoryRequest,
     VotingResultRead,
+    RevealVotingResultsRequest,
+    StartVotingRequest,
 )
 from services.game_logic import (
     CHARACTER_FIELD_DEFINITIONS,
@@ -28,6 +30,71 @@ from services.locks import join_lock
 from services.presence import _get_online_player_ids, mark_player_online
 
 router = APIRouter()
+
+
+def _voting_results_are_revealed(
+    db: Session,
+    game_id: int,
+    round_number: int,
+) -> bool:
+    logs = db.scalars(
+        select(ActionLog).where(
+            ActionLog.game_id == game_id,
+            ActionLog.action == "voting_results_revealed",
+        )
+    ).all()
+
+    return any(
+        (log.details or {}).get("round") == round_number
+        for log in logs
+    )
+
+
+def _get_round_vote_summary(
+    db: Session,
+    game: Game,
+    active_players: list[Player],
+):
+    active_player_ids = {
+        player.id for player in active_players
+    }
+
+    round_votes = db.scalars(
+        select(Vote).where(
+            Vote.game_id == game.id,
+            Vote.round == game.current_round,
+        )
+    ).all()
+
+    valid_votes = []
+
+    for vote in round_votes:
+        if vote.voter_player_id not in active_player_ids:
+            continue
+
+        if (
+            vote.target_player_id not in active_player_ids
+            or vote.target_player_id == vote.voter_player_id
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="Обнаружен некорректный голос",
+            )
+
+        valid_votes.append(vote)
+
+    voted_player_ids = {
+        vote.voter_player_id for vote in valid_votes
+    }
+
+    vote_counts = {
+        player.id: 0 for player in active_players
+    }
+
+    for vote in valid_votes:
+        vote_counts[vote.target_player_id] += 1
+
+    return valid_votes, voted_player_ids, vote_counts
 
 
 @router.post(
@@ -592,7 +659,18 @@ def reveal_category(
                 detail="Эта характеристика уже раскрыта",
             )
 
-        if len(revealed_indices) >= game.current_round:
+        if len(revealed_indices) >= len(CHARACTER_FIELD_DEFINITIONS):
+            raise HTTPException(
+                status_code=409,
+                detail="Все характеристики персонажа уже раскрыты",
+            )
+
+        required_reveals = min(
+            game.current_round,
+            len(CHARACTER_FIELD_DEFINITIONS),
+        )
+
+        if len(revealed_indices) >= required_reveals:
             raise HTTPException(
                 status_code=409,
                 detail="Вы уже раскрыли характеристику в этом раунде",
@@ -613,7 +691,7 @@ def reveal_category(
     status_code=status.HTTP_204_NO_CONTENT,
 )
 def start_voting(
-    data: GameJoinRequest,
+    data: StartVotingRequest,
     db: Session = Depends(get_db),
 ):
     normalized_code = data.code.strip().upper()
@@ -625,16 +703,10 @@ def start_voting(
         )
 
         if game is None:
-            raise HTTPException(
-                status_code=404,
-                detail="Игра не найдена",
-            )
+            raise HTTPException(404, "Игра не найдена")
 
         if game.status != "active" or game.current_phase != "reveal":
-            raise HTTPException(
-                status_code=409,
-                detail="Сейчас нельзя завершить раскрытие",
-            )
+            raise HTTPException(409, "Сейчас нельзя начать голосование")
 
         players = db.scalars(
             select(Player)
@@ -651,34 +723,37 @@ def start_voting(
         )
 
         if current_player is None:
-            raise HTTPException(
-                status_code=404,
-                detail="Игрок не найден",
-            )
+            raise HTTPException(404, "Игрок не найден")
 
         if not current_player.is_host:
-            raise HTTPException(
-                status_code=403,
-                detail="Только ведущий может начать голосование",
-            )
+            raise HTTPException(403, "Только ведущий может начать голосование")
 
         active_players = [
-            player
-            for player in players
+            player for player in players
             if not player.is_host and not player.is_eliminated
         ]
 
-        if not active_players or any(
-            len(player.revealed_indices or []) < game.current_round
+        if not active_players:
+            raise HTTPException(409, "Нет активных игроков")
+
+        required_reveals = min(
+            game.current_round,
+            len(CHARACTER_FIELD_DEFINITIONS),
+        )
+
+        not_ready = [
+            player
             for player in active_players
-        ):
+            if len(player.revealed_indices or []) < required_reveals
+        ]
+
+        if not_ready and not data.force:
             raise HTTPException(
-                status_code=409,
-                detail="Не все игроки раскрыли характеристику этого раунда",
+                409,
+                "Не все игроки раскрыли характеристику этого раунда",
             )
 
         game.current_phase = "voting"
-
         db.commit()
 
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -745,6 +820,16 @@ def cast_vote(
             raise HTTPException(
                 status_code=409,
                 detail="Выбывший игрок не может голосовать",
+            )
+
+        if _voting_results_are_revealed(
+            db,
+            game.id,
+            game.current_round,
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="Результаты уже объявлены, голосование закрыто",
             )
 
         active_players = [
@@ -821,6 +906,90 @@ def cast_vote(
 
 
 @router.post(
+    "/api/games/reveal-voting-results",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def reveal_voting_results(
+    data: RevealVotingResultsRequest,
+    db: Session = Depends(get_db),
+):
+    normalized_code = data.code.strip().upper()
+    normalized_name = data.name.strip().casefold()
+
+    with join_lock:
+        game = db.scalar(
+            select(Game).where(Game.code == normalized_code)
+        )
+
+        if game is None:
+            raise HTTPException(404, "Игра не найдена")
+
+        if game.status != "active" or game.current_phase != "voting":
+            raise HTTPException(409, "Сейчас нельзя объявить результаты")
+
+        players = db.scalars(
+            select(Player).where(Player.game_id == game.id)
+        ).all()
+
+        current_player = next(
+            (
+                player for player in players
+                if player.name.casefold() == normalized_name
+            ),
+            None,
+        )
+
+        if current_player is None:
+            raise HTTPException(404, "Игрок не найден")
+
+        if not current_player.is_host:
+            raise HTTPException(403, "Только ведущий может объявить результаты")
+
+        if _voting_results_are_revealed(
+            db, game.id, game.current_round
+        ):
+            raise HTTPException(409, "Результаты уже объявлены")
+
+        active_players = [
+            player for player in players
+            if not player.is_host and not player.is_eliminated
+        ]
+
+        _, voted_player_ids, _ = _get_round_vote_summary(
+            db, game, active_players
+        )
+
+        voting_complete = (
+            bool(active_players)
+            and len(voted_player_ids) == len(active_players)
+        )
+
+        if not voting_complete and not data.force:
+            raise HTTPException(
+                409,
+                detail="Ещё не все игроки проголосовали",
+            )
+
+        db.add(
+            ActionLog(
+                game_id=game.id,
+                actor_player_id=current_player.id,
+                action="voting_results_revealed",
+                details={
+                    "round": game.current_round,
+                    "forced": data.force,
+                    "votes_submitted": len(voted_player_ids),
+                    "votes_required": len(active_players),
+                },
+            )
+        )
+
+        db.commit()
+
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
     "/api/games/resolve-voting",
     status_code=status.HTTP_204_NO_CONTENT,
 )
@@ -837,19 +1006,10 @@ def resolve_voting(
         )
 
         if game is None:
-            raise HTTPException(
-                status_code=404,
-                detail="Игра не найдена",
-            )
+            raise HTTPException(404, "Игра не найдена")
 
-        if (
-            game.status != "active"
-            or game.current_phase != "voting"
-        ):
-            raise HTTPException(
-                status_code=409,
-                detail="Сейчас нельзя подвести итоги голосования",
-            )
+        if game.status != "active" or game.current_phase != "voting":
+            raise HTTPException(409, "Сейчас нельзя подвести итоги")
 
         players = db.scalars(
             select(Player)
@@ -866,132 +1026,120 @@ def resolve_voting(
         )
 
         if current_player is None:
-            raise HTTPException(
-                status_code=404,
-                detail="Игрок не найден",
-            )
+            raise HTTPException(404, "Игрок не найден")
 
         if not current_player.is_host:
+            raise HTTPException(403, "Только ведущий может принять решение")
+
+        if not _voting_results_are_revealed(
+            db, game.id, game.current_round
+        ):
             raise HTTPException(
-                status_code=403,
-                detail="Только ведущий может объявить результат",
+                409,
+                detail="Сначала необходимо объявить результаты голосования",
             )
 
         active_players = [
-            player
-            for player in players
+            player for player in players
             if not player.is_host and not player.is_eliminated
         ]
 
         if len(active_players) < 2:
-            raise HTTPException(
-                status_code=409,
-                detail="Недостаточно активных игроков для голосования",
-            )
+            raise HTTPException(409, "Недостаточно активных игроков")
 
-        active_player_ids = {
-            player.id for player in active_players
-        }
-
-        round_votes = db.scalars(
-            select(Vote).where(
-                Vote.game_id == game.id,
-                Vote.round == game.current_round,
-            )
-        ).all()
-
-        votes_by_voter = {}
-
-        for vote in round_votes:
-            if vote.voter_player_id not in active_player_ids:
-                continue
-
-            if (
-                vote.target_player_id not in active_player_ids
-                or vote.target_player_id == vote.voter_player_id
-            ):
-                raise HTTPException(
-                    status_code=409,
-                    detail="Обнаружен некорректный голос",
-                )
-
-            votes_by_voter[vote.voter_player_id] = vote
-
-        if len(votes_by_voter) != len(active_players):
-            raise HTTPException(
-                status_code=409,
-                detail="Ещё не все активные игроки проголосовали",
-            )
-
-        vote_counts = {
-            player.id: 0
-            for player in active_players
-        }
-
-        for vote in votes_by_voter.values():
-            vote_counts[vote.target_player_id] += 1
-
-        highest_vote_count = max(vote_counts.values())
-
-        leading_player_ids = [
-            player_id
-            for player_id, count in vote_counts.items()
-            if count == highest_vote_count
-        ]
-
-        if len(leading_player_ids) == 1:
-            eliminated_player_id = leading_player_ids[0]
-
-            if (
-                data.tie_break_player_id is not None
-                and data.tie_break_player_id != eliminated_player_id
-            ):
-                raise HTTPException(
-                    status_code=422,
-                    detail="Для этого голосования выбор при ничьей не нужен",
-                )
-        else:
-            if data.tie_break_player_id not in leading_player_ids:
-                raise HTTPException(
-                    status_code=409,
-                    detail=(
-                        "Ничья. Ведущий должен выбрать одного "
-                        "из игроков с наибольшим количеством голосов"
-                    ),
-                )
-
-            eliminated_player_id = data.tie_break_player_id
-
-        eliminated_player = next(
-            player
-            for player in active_players
-            if player.id == eliminated_player_id
+        _, _, vote_counts = _get_round_vote_summary(
+            db, game, active_players
         )
 
-        eliminated_player.is_eliminated = True
-        eliminated_player.eliminated_round = game.current_round
+        if data.decision == "keep":
+            db.add(
+                ActionLog(
+                    game_id=game.id,
+                    actor_player_id=current_player.id,
+                    action="voting_result_kept",
+                    details={"round": game.current_round},
+                )
+            )
 
-        remaining_players = [
-            player
-            for player in active_players
-            if player.id != eliminated_player_id
-        ]
-
-        finish_threshold = max(1, game.end_threshold)
-
-        if len(remaining_players) <= finish_threshold:
-            game.ending_text = _build_ending_text(game, players)
-            game.status = "finished"
-            game.current_phase = "finished"
-            game.finished_at = utc_now()
-        else:
             game.current_round += 1
             game.current_phase = "reveal"
+
+        else:
+            highest_vote_count = max(vote_counts.values(), default=0)
+
+            if highest_vote_count == 0:
+                raise HTTPException(
+                    409,
+                    detail="Нет голосов, поэтому исключить игрока нельзя",
+                )
+
+            leading_player_ids = [
+                player_id
+                for player_id, count in vote_counts.items()
+                if count == highest_vote_count
+            ]
+
+            if len(leading_player_ids) == 1:
+                eliminated_player_id = leading_player_ids[0]
+
+                if (
+                    data.tie_break_player_id is not None
+                    and data.tie_break_player_id != eliminated_player_id
+                ):
+                    raise HTTPException(
+                        422,
+                        detail="Неверный выбор игрока",
+                    )
+
+            else:
+                if data.tie_break_player_id not in leading_player_ids:
+                    raise HTTPException(
+                        409,
+                        detail="При ничьей выберите одного из лидеров",
+                    )
+
+                eliminated_player_id = data.tie_break_player_id
+
+            eliminated_player = next(
+                player for player in active_players
+                if player.id == eliminated_player_id
+            )
+
+            eliminated_player.is_eliminated = True
+            eliminated_player.eliminated_round = game.current_round
+
+            db.add(
+                ActionLog(
+                    game_id=game.id,
+                    actor_player_id=current_player.id,
+                    action="player_eliminated",
+                    details={
+                        "round": game.current_round,
+                        "player_id": eliminated_player.id,
+                        "player_name": eliminated_player.name,
+                    },
+                )
+            )
+
+            remaining_players = [
+                player for player in active_players
+                if player.id != eliminated_player_id
+            ]
+
+            finish_threshold = max(1, game.end_threshold)
+
+            if len(remaining_players) <= finish_threshold:
+                game.ending_text = _build_ending_text(game, players)
+                game.status = "finished"
+                game.current_phase = "finished"
+                game.finished_at = utc_now()
+            else:
+                game.current_round += 1
+                game.current_phase = "reveal"
 
         db.commit()
 
     return Response(status_code=status.HTTP_204_NO_CONTENT)
-
 
 @router.get(
     "/api/games/state",
@@ -1075,7 +1223,10 @@ def get_game_state(
         game.current_phase == "reveal"
         and bool(active_players)
         and all(
-            len(player.revealed_indices or []) >= game.current_round
+            len(player.revealed_indices or []) >= min(
+                game.current_round,
+                len(CHARACTER_FIELD_DEFINITIONS),
+            )
             for player in active_players
         )
     )
@@ -1084,6 +1235,7 @@ def get_game_state(
     votes_submitted = 0
     votes_required = 0
     voting_complete = False
+    voting_results_revealed = False
     voting_results = []
 
     if game.current_phase == "voting":
@@ -1093,26 +1245,13 @@ def get_game_state(
 
         votes_required = len(active_player_ids)
 
-        round_votes = db.scalars(
-            select(Vote).where(
-                Vote.game_id == game.id,
-                Vote.round == game.current_round,
-            )
-        ).all()
+        voting_results_revealed = _voting_results_are_revealed(
+            db, game.id, game.current_round
+        )
 
-        valid_votes = [
-            vote
-            for vote in round_votes
-            if (
-                vote.voter_player_id in active_player_ids
-                and vote.target_player_id in active_player_ids
-            )
-        ]
-
-        voted_player_ids = {
-            vote.voter_player_id
-            for vote in valid_votes
-        }
+        _, voted_player_ids, vote_counts = _get_round_vote_summary(
+            db, game, active_players
+        )
 
         votes_submitted = len(voted_player_ids)
 
@@ -1125,15 +1264,7 @@ def get_game_state(
             and votes_submitted == votes_required
         )
 
-        if voting_complete:
-            vote_counts = {
-                player.id: 0
-                for player in active_players
-            }
-
-            for vote in valid_votes:
-                vote_counts[vote.target_player_id] += 1
-
+        if current_player.is_host or voting_results_revealed:
             sorted_players = sorted(
                 active_players,
                 key=lambda player: (
@@ -1219,6 +1350,7 @@ def get_game_state(
         votes_submitted=votes_submitted,
         votes_required=votes_required,
         voting_complete=voting_complete,
+        voting_results_revealed=voting_results_revealed,
         voting_results=voting_results,
 
         last_eliminated_player_name=(

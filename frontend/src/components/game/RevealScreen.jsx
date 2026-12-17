@@ -11,6 +11,7 @@ import { CHARACTER_FIELDS } from '../../constants/characterFields.js'
 
 export default function RevealScreen({
   lobby,
+  currentPlayerIsEliminated,
   connectionError,
   gameActionError,
   currentPlayerRevealedFields,
@@ -82,17 +83,47 @@ export default function RevealScreen({
             </div>
           </section>
 
+      {lobby.all_players_revealed ? (
+        <>
           <div className="lobby-waiting">
-            {lobby.all_players_revealed
-              ? 'Все игроки раскрыли характеристику. Можно начинать голосование.'
-              : `Ожидаем: ${lobby.players
-                  .filter(
-                    (player) =>
-                      player.revealed_fields.length < lobby.current_round,
-                  )
-                  .map((player) => player.name)
-                  .join(', ')}`}
+            Все живые игроки готовы. Можно начинать голосование.
           </div>
+      
+          <button
+            type="button"
+            className="button button-primary button-full"
+            onClick={() => onStartVoting(false)}
+            disabled={startingVoting}
+          >
+            Перейти к голосованию
+          </button>
+        </>
+      ) : (
+        <>
+          <div className="lobby-waiting">
+            Ещё не раскрыли характеристику:
+      
+            {lobby.players
+              .filter(
+                (player) =>
+                  !player.is_eliminated &&
+                  player.revealed_fields.length <
+                    Math.min(lobby.current_round, CHARACTER_FIELDS.length),
+              )
+              .map((player) => player.name)
+              .join(', ')}
+          </div>
+            
+          <button
+            type="button"
+            className="button button-secondary button-full"
+            onClick={() => onStartVoting(true)}
+            disabled={startingVoting}
+          >
+            Продолжить без всех раскрытий
+          </button>
+        </>
+      )}
 
           <button
             type="button"
@@ -105,6 +136,10 @@ export default function RevealScreen({
               : 'Перейти к голосованию'}
           </button>
         </>
+      ) : currentPlayerIsEliminated ? (
+        <div className="lobby-waiting">
+          Вы выбыли из игры. Вы можете наблюдать за действиями оставшимихся участников.
+        </div>
       ) : (
         <>
           <section>

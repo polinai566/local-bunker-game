@@ -43,12 +43,16 @@ export default function VotingScreen({
   tieBreakPlayerId,
   onTieBreakPlayerIdChange,
   resolvingVoting,
+  revealingVotingResults,
+  onRevealVotingResults,
   selectedVoteTargetId,
   onSelectedVoteTargetIdChange,
   submittingVote,
   onCastVote,
   onResolveVoting,
 }) {
+  const resultsRevealed = lobby.voting_results_revealed
+
   return (
     <GamePanel>
       <GamePhaseHeader
@@ -72,26 +76,59 @@ export default function VotingScreen({
       {lobby.current_player_is_host ? (
         <>
           <section>
-            <h2>Участники голосования</h2>
+            <h2>Промежуточные результаты</h2>
             <p className="muted">
-              Ведущий не голосует. Голоса участников скрыты до
-              завершения голосования.
+              Эти результаты видны только ведущему до объявления.
             </p>
+
+            <VoteResultsList
+              voteResults={voteResults}
+              highestVoteCount={highestVoteCount}
+            />
           </section>
 
-          {!lobby.voting_complete ? (
-            <div className="lobby-waiting">
-              Ожидаем голоса всех активных игроков.
-              Промежуточные результаты не показываются.
-            </div>
+          {!resultsRevealed ? (
+            <section>
+              {lobby.voting_complete ? (
+                <>
+                  <div className="lobby-waiting">
+                    Все участники проголосовали.
+                    Теперь можно объявить результаты.
+                  </div>
+
+                  <button
+                    type="button"
+                    className="button button-primary button-full"
+                    onClick={() => onRevealVotingResults(false)}
+                    disabled={revealingVotingResults}
+                  >
+                    {revealingVotingResults
+                      ? 'Объявляем...'
+                      : 'Раскрыть результаты всем'}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <div className="lobby-waiting">
+                    Ожидаем голосов остальных участников.
+                  </div>
+
+                  <button
+                    type="button"
+                    className="button button-secondary button-full"
+                    onClick={() => onRevealVotingResults(true)}
+                    disabled={revealingVotingResults}
+                  >
+                    {revealingVotingResults
+                      ? 'Завершаем...'
+                      : 'Завершить голосование досрочно'}
+                  </button>
+                </>
+              )}
+            </section>
           ) : (
             <section>
-              <h2>Результаты голосования</h2>
-
-              <VoteResultsList
-                voteResults={voteResults}
-                highestVoteCount={highestVoteCount}
-              />
+              <h2>Результаты объявлены</h2>
 
               {hasVoteTie && (
                 <div className="vote-select-group">
@@ -128,18 +165,33 @@ export default function VotingScreen({
                 </div>
               )}
 
+              {highestVoteCount === 0 && (
+                <p className="field-hint">
+                  Никто не проголосовал. Исключить игрока
+                  по результатам этого голосования нельзя.
+                </p>
+              )}
+
               <button
                 type="button"
                 className="button button-primary button-full"
-                onClick={onResolveVoting}
+                onClick={() => onResolveVoting('eliminate')}
                 disabled={
                   resolvingVoting ||
+                  highestVoteCount === 0 ||
                   (hasVoteTie && !tieBreakPlayerId)
                 }
               >
-                {resolvingVoting
-                  ? 'Объявляем результат...'
-                  : 'Объявить результат'}
+                Подтвердить выбывание
+              </button>
+
+              <button
+                type="button"
+                className="button button-secondary button-full"
+                onClick={() => onResolveVoting('keep')}
+                disabled={resolvingVoting}
+              >
+                Не исключать никого и продолжить игру
               </button>
             </section>
           )}
@@ -148,7 +200,11 @@ export default function VotingScreen({
         <>
           {currentPlayerIsEliminated ? (
             <div className="lobby-waiting">
-              Вы уже выбыли и больше не участвуете в голосовании.
+              Вы уже выбыли и больше не голосуете.
+            </div>
+          ) : resultsRevealed ? (
+            <div className="lobby-waiting">
+              Голосование завершено. Ожидайте решения ведущего.
             </div>
           ) : lobby.current_player_has_voted ? (
             <div className="lobby-waiting">
@@ -234,7 +290,7 @@ export default function VotingScreen({
             </section>
           )}
 
-          {lobby.voting_complete && (
+          {resultsRevealed && (
             <section>
               <h2>Результаты голосования</h2>
 
@@ -242,10 +298,6 @@ export default function VotingScreen({
                 voteResults={voteResults}
                 highestVoteCount={highestVoteCount}
               />
-
-              <p className="field-hint">
-                Все голоса приняты. Ведущий объявит итог голосования.
-              </p>
             </section>
           )}
         </>

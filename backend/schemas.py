@@ -131,7 +131,16 @@ class CastVoteRequest(GameJoinRequest):
     target_player_id: PositiveInt
 
 
+class StartVotingRequest(GameJoinRequest):
+    force: bool = False
+
+
+class RevealVotingResultsRequest(GameJoinRequest):
+    force: bool = False
+
+
 class ResolveVotingRequest(GameJoinRequest):
+    decision: Literal["eliminate", "keep"]
     tie_break_player_id: PositiveInt | None = None
 
 
@@ -207,6 +216,8 @@ class GameStateRead(GameLobbyRead):
     votes_submitted: int = 0
     votes_required: int = 0
     voting_complete: bool = False
+    voting_results_revealed: bool = False
+
     voting_results: list[VotingResultRead] = Field(
         default_factory=list
     )
