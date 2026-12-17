@@ -120,6 +120,18 @@ def _get_players_revealed_this_round(
     }
 
 
+def _game_room_is_closed(
+    db: Session,
+    game_id: int,
+) -> bool:
+    return db.scalar(
+        select(ActionLog.id).where(
+            ActionLog.game_id == game_id,
+            ActionLog.action == "game_room_closed",
+        ).limit(1)
+    ) is not None
+
+
 @router.post(
     "/api/games/join",
     response_model=GameJoinResponse,
@@ -773,15 +785,18 @@ def start_voting(
         if not active_players:
             raise HTTPException(409, "Нет активных игроков")
 
-        required_reveals = min(
-            game.current_round,
-            len(CHARACTER_FIELD_DEFINITIONS),
+        players_revealed_this_round = (
+            _get_players_revealed_this_round(
+                db,
+                game.id,
+                game.current_round,
+            )
         )
 
         not_ready = [
             player
             for player in active_players
-            if len(player.revealed_indices or []) < required_reveals
+            if player.id not in players_revealed_this_round
         ]
 
         if not_ready and not data.force:
@@ -1178,6 +1193,72 @@ def resolve_voting(
 
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
+
+@router.post(
+    "/api/games/close-room",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def close_game_room(
+    data: GameJoinRequest,
+    db: Session = Depends(get_db),
+):
+    normalized_code = data.code.strip().upper()
+    normalized_name = data.name.strip().casefold()
+
+    with join_lock:
+        game = db.scalar(
+            select(Game).where(Game.code == normalized_code)
+        )
+
+        if game is None:
+            raise HTTPException(404, "Игра не найдена")
+
+        if (
+            game.status != "finished"
+            or game.current_phase != "finished"
+        ):
+            raise HTTPException(
+                409,
+                "Закрыть комнату можно только после завершения игры",
+            )
+
+        players = db.scalars(
+            select(Player).where(Player.game_id == game.id)
+        ).all()
+
+        current_player = next(
+            (
+                player for player in players
+                if player.name.casefold() == normalized_name
+            ),
+            None,
+        )
+
+        if current_player is None:
+            raise HTTPException(404, "Игрок не найден")
+
+        if not current_player.is_host:
+            raise HTTPException(
+                403,
+                "Только ведущий может закрыть комнату",
+            )
+
+        if not _game_room_is_closed(db, game.id):
+            db.add(
+                ActionLog(
+                    game_id=game.id,
+                    actor_player_id=current_player.id,
+                    action="game_room_closed",
+                    details={
+                        "closed": True,
+                    },
+                )
+            )
+
+            db.commit()
+
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
 @router.get(
     "/api/games/state",
     response_model=GameStateRead,
@@ -1342,6 +1423,7 @@ def get_game_state(
     return GameStateRead(
         code=game.code,
         status=game.status,
+        room_closed=_game_room_is_closed(db, game.id),
         current_phase=game.current_phase,
         current_round=game.current_round,
         num_players=game.num_players,

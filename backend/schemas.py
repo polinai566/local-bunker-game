@@ -208,6 +208,7 @@ class GameLobbyRead(BaseModel):
 
 class GameStateRead(GameLobbyRead):
     status: str
+    room_closed: bool = False
     current_phase: str
     current_round: int
     apocalypse_text: str | None = None

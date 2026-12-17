@@ -47,6 +47,18 @@ function HomePage() {
   const [revealingVotingResults, setRevealingVotingResults] = useState(false)
   const [tieBreakPlayerId, setTieBreakPlayerId] = useState('')
 
+  function returnToJoinScreen() {
+    sessionStorage.removeItem(PLAYER_SESSION_KEY)
+
+    setLobby(null)
+    setGameCode('')
+    setPlayerName('')
+    setError('')
+    setConnectionError('')
+    setGameActionError('')
+    setCurrentPlayerOnline(false)
+  }
+
   const onlinePlayersCount = lobby
     ? lobby.players.filter((player) => player.is_online).length
     : 0
@@ -162,6 +174,14 @@ function HomePage() {
 
         const gameStateData = await response.json()
 
+        if (gameStateData.room_closed) {
+          if (!cancelled) {
+            returnToJoinScreen()
+          }
+
+          return
+        }
+
         if (!cancelled) {
           setLobby(gameStateData)
         }
@@ -256,6 +276,14 @@ function HomePage() {
         }
 
         const gameStateData = await stateResponse.json()
+
+        if (gameStateData.room_closed) {
+          if (!cancelled) {
+            returnToJoinScreen()
+          }
+
+          return
+        }
 
         if (!cancelled) {
           setLobby(gameStateData)
@@ -662,7 +690,7 @@ function HomePage() {
     }
   }
 
-  function handleLeaveFinishedGame() {
+  async function handleLeaveFinishedGame() {
     if (
       !lobby?.current_player_is_host ||
       lobby.current_phase !== 'finished'
@@ -672,21 +700,39 @@ function HomePage() {
 
     if (
       !window.confirm(
-        'Выйти из завершённой игры? Результаты партии останутся сохранёнными.',
+        'Закрыть комнату и выйти? Все участники будут возвращены на стартовый экран. Результаты партии сохранятся.',
       )
     ) {
       return
     }
 
-    sessionStorage.removeItem(PLAYER_SESSION_KEY)
-
-    setLobby(null)
-    setGameCode('')
-    setPlayerName('')
-    setError('')
-    setConnectionError('')
     setGameActionError('')
-    setCurrentPlayerOnline(false)
+
+    try {
+      const response = await fetch('/api/games/close-room', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          code: lobby.code,
+          name: lobby.current_player_name,
+        }),
+      })
+
+      if (!response.ok) {
+        throw new Error(
+          await getErrorMessage(
+            response,
+            'Не удалось закрыть игровую комнату',
+          ),
+        )
+      }
+
+      returnToJoinScreen()
+    } catch (err) {
+      setGameActionError(err.message)
+    }
   }
 
   async function handleSubmit(event) {
@@ -846,6 +892,7 @@ function HomePage() {
         <FinishedScreen
           lobby={lobby}
           onLeaveGame={handleLeaveFinishedGame}
+          gameActionError={gameActionError}
         />
       ) : lobby ? (
         <UnknownPhaseScreen

@@ -1,6 +1,7 @@
 import {
   GamePanel,
   ApocalypseDetails,
+  ActionError
 } from './GameShared.jsx'
 
 function FinalCharacterCard({ player }) {
@@ -46,7 +47,11 @@ function FinalCharacterCard({ player }) {
   )
 }
 
-export default function FinishedScreen({ lobby, onLeaveGame }) {
+export default function FinishedScreen({
+  lobby,
+  onLeaveGame,
+  gameActionError,
+}) {
   const survivors = lobby.players.filter(
     (player) => !player.is_eliminated,
   )
@@ -66,6 +71,7 @@ export default function FinishedScreen({ lobby, onLeaveGame }) {
       </div>
 
       <ApocalypseDetails text={lobby.apocalypse_text} />
+      <ActionError message={gameActionError} />
 
       <section>
         <h2>Итог игры</h2>
