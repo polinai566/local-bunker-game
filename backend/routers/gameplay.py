@@ -97,6 +97,29 @@ def _get_round_vote_summary(
     return valid_votes, voted_player_ids, vote_counts
 
 
+def _get_players_revealed_this_round(
+    db: Session,
+    game_id: int,
+    round_number: int,
+) -> set[int]:
+    logs = db.scalars(
+        select(ActionLog).where(
+            ActionLog.game_id == game_id,
+            ActionLog.action == "category_revealed",
+        )
+    ).all()
+
+    return {
+        details["player_id"]
+        for log in logs
+        if (
+            (details := log.details or {}).get("round")
+            == round_number
+            and "player_id" in details
+        )
+    }
+
+
 @router.post(
     "/api/games/join",
     response_model=GameJoinResponse,
@@ -665,12 +688,13 @@ def reveal_category(
                 detail="Все характеристики персонажа уже раскрыты",
             )
 
-        required_reveals = min(
+        revealed_this_round = _get_players_revealed_this_round(
+            db,
+            game.id,
             game.current_round,
-            len(CHARACTER_FIELD_DEFINITIONS),
         )
 
-        if len(revealed_indices) >= required_reveals:
+        if current_player.id in revealed_this_round:
             raise HTTPException(
                 status_code=409,
                 detail="Вы уже раскрыли характеристику в этом раунде",
@@ -680,6 +704,19 @@ def reveal_category(
             *revealed_indices,
             category_index,
         ]
+
+        db.add(
+            ActionLog(
+                game_id=game.id,
+                actor_player_id=current_player.id,
+                action="category_revealed",
+                details={
+                    "round": game.current_round,
+                    "player_id": current_player.id,
+                    "category_key": data.category_key,
+                },
+            )
+        )
 
         db.commit()
 
@@ -1219,15 +1256,25 @@ def get_game_state(
         if not player.is_eliminated
     ]
 
+    players_revealed_this_round = (
+        _get_players_revealed_this_round(
+            db,
+            game.id,
+            game.current_round,
+        )
+        if game.current_phase == "reveal"
+        else set()
+    )
+
     all_players_revealed = (
         game.current_phase == "reveal"
         and bool(active_players)
-        and all(
-            len(player.revealed_indices or []) >= min(
-                game.current_round,
-                len(CHARACTER_FIELD_DEFINITIONS),
+        and (
+            game.current_round > len(CHARACTER_FIELD_DEFINITIONS)
+            or all(
+                player.id in players_revealed_this_round
+                for player in active_players
             )
-            for player in active_players
         )
     )
 
@@ -1316,7 +1363,14 @@ def get_game_state(
                     else None
                 ),
 
-                revealed_fields=_build_revealed_fields(player),
+                has_revealed_this_round=(
+                    player.id in players_revealed_this_round
+                ),
+
+                revealed_fields=_build_revealed_fields(
+                    player,
+                    reveal_all=game.current_phase == "finished",
+                ),
             )
             for player in regular_players
         ],

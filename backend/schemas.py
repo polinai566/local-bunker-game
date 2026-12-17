@@ -189,6 +189,7 @@ class LobbyPlayerRead(BaseModel):
     revealed_fields: list[RevealedCardFieldRead] = Field(
         default_factory=list
     )
+    has_revealed_this_round: bool = False
 
 
 class PlayerCharacterCardRead(BaseModel):

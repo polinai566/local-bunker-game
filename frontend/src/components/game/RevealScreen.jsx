@@ -107,8 +107,7 @@ export default function RevealScreen({
               .filter(
                 (player) =>
                   !player.is_eliminated &&
-                  player.revealed_fields.length <
-                    Math.min(lobby.current_round, CHARACTER_FIELDS.length),
+                  !player.has_revealed_this_round
               )
               .map((player) => player.name)
               .join(', ')}
@@ -124,17 +123,6 @@ export default function RevealScreen({
           </button>
         </>
       )}
-
-          <button
-            type="button"
-            className="button button-primary button-full"
-            onClick={onStartVoting}
-            disabled={!lobby.all_players_revealed || startingVoting}
-          >
-            {startingVoting
-              ? 'Переходим к голосованию...'
-              : 'Перейти к голосованию'}
-          </button>
         </>
       ) : currentPlayerIsEliminated ? (
         <div className="lobby-waiting">

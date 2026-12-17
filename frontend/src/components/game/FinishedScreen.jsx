@@ -3,7 +3,50 @@ import {
   ApocalypseDetails,
 } from './GameShared.jsx'
 
-export default function FinishedScreen({ lobby }) {
+function FinalCharacterCard({ player }) {
+  return (
+    <details
+      className={`character-card ${
+        player.is_eliminated ? 'is-eliminated' : ''
+      }`}
+    >
+      <summary>
+        <span className="card-summary-title">
+          {player.name}
+        </span>
+
+        <span className="card-id">
+          {player.character_card_label || 'Персонаж'}
+        </span>
+      </summary>
+
+      <div className="card-details">
+        <p className="muted">
+          {player.is_eliminated
+            ? `Выбыл в раунде ${player.eliminated_round}`
+            : 'Выжил'}
+        </p>
+
+        {player.revealed_fields.length > 0 ? (
+          <dl className="card-values">
+            {player.revealed_fields.map((field) => (
+              <div className="card-value" key={field.key}>
+                <dt>{field.label}</dt>
+                <dd>{field.value}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : (
+          <p className="muted">
+            Карточка персонажа не была распределена.
+          </p>
+        )}
+      </div>
+    </details>
+  )
+}
+
+export default function FinishedScreen({ lobby, onLeaveGame }) {
   const survivors = lobby.players.filter(
     (player) => !player.is_eliminated,
   )
@@ -34,41 +77,46 @@ export default function FinishedScreen({ lobby }) {
       </section>
 
       <section>
-        <h2>Остались в бункере</h2>
+        <h2>Выжившие</h2>
 
-        <ul className="lobby-player-list">
+        <div className="card-list">
           {survivors.map((player) => (
-            <li className="lobby-player" key={player.id}>
-              <span>{player.name}</span>
-              <strong>
-                {player.character_card_label || 'Персонаж'}
-              </strong>
-            </li>
+            <FinalCharacterCard
+              player={player}
+              key={player.id}
+            />
           ))}
-        </ul>
+        </div>
       </section>
 
       <section>
-        <h2>Выбыли</h2>
+        <h2>Выбывшие</h2>
 
         {eliminated.length > 0 ? (
-          <ul className="lobby-player-list">
+          <div className="card-list">
             {eliminated.map((player) => (
-              <li
-                className="lobby-player is-eliminated"
+              <FinalCharacterCard
+                player={player}
                 key={player.id}
-              >
-                <span>{player.name}</span>
-                <span className="card-id">
-                  Раунд {player.eliminated_round}
-                </span>
-              </li>
+              />
             ))}
-          </ul>
+          </div>
         ) : (
           <p className="muted">Никто не выбыл.</p>
         )}
       </section>
+
+      {lobby.current_player_is_host && (
+        <section>
+          <button
+            type="button"
+            className="button button-secondary button-full"
+            onClick={onLeaveGame}
+          >
+            Выйти из игры
+          </button>
+        </section>
+      )}
     </GamePanel>
   )
 }

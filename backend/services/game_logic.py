@@ -14,7 +14,10 @@ CHARACTER_FIELD_DEFINITIONS = [
 ]
 
 
-def _build_revealed_fields(player: Player):
+def _build_revealed_fields(
+    player: Player,
+    reveal_all: bool = False,
+):
     if player.character_card is None:
         return []
 
@@ -29,7 +32,7 @@ def _build_revealed_fields(player: Player):
         for index, (key, label) in enumerate(
             CHARACTER_FIELD_DEFINITIONS
         )
-        if index in revealed_indices
+        if reveal_all or index in revealed_indices
     ]
 
 

@@ -5,6 +5,7 @@ import {
   ConnectionWarning,
   ActionError,
   EliminatedPlayers,
+  CharacterCardFields,
 } from './GameShared.jsx'
 
 function VoteResultsList({ voteResults, highestVoteCount }) {
@@ -62,6 +63,35 @@ export default function VotingScreen({
       />
 
       <ApocalypseDetails text={lobby.apocalypse_text} />
+
+      {lobby.current_player_is_host ? (
+        <section>
+          <h2>Карточки персонажей</h2>
+            
+          <div className="card-list">
+            {(lobby.character_assignments || []).map((assignment) => (
+              <details
+                className="character-card"
+                key={assignment.player_name}
+              >
+                <summary>
+                  {assignment.player_name} — {assignment.character_card.label}
+                </summary>
+            
+                <div className="card-details">
+                  <CharacterCardFields card={assignment.character_card} />
+                </div>
+              </details>
+            ))}
+          </div>
+        </section>
+      ) : lobby.character_card ? (
+        <section>
+          <h2>Ваш персонаж</h2>
+          <h3>{lobby.character_card.label}</h3>
+          <CharacterCardFields card={lobby.character_card} />
+        </section>
+      ) : null}
 
       <ConnectionWarning message={connectionError} />
       <ActionError message={gameActionError} />

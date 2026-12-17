@@ -66,19 +66,17 @@ function HomePage() {
     !startingGame
   )
 
-  const currentPlayerRevealedFields = lobby
-    ? (
-        lobby.players.find(
-          (player) => player.name === lobby.current_player_name,
-        )?.revealed_fields ?? []
-      )
-    : []
+  const currentPlayerData = lobby?.players.find(
+    (player) => player.name === lobby.current_player_name,
+  )
+
+  const currentPlayerRevealedFields =
+    currentPlayerData?.revealed_fields ?? []
 
   const hasRevealedThisRound = Boolean(
-    lobby &&
-    currentPlayerRevealedFields.length >= Math.min(
-      lobby.current_round,
-      CHARACTER_FIELDS.length,
+    lobby && (
+      lobby.current_round > CHARACTER_FIELDS.length ||
+      currentPlayerData?.has_revealed_this_round
     )
   )
 
@@ -103,8 +101,9 @@ function HomePage() {
   )
 
   const hasVoteTie = Boolean(
-      lobby?.voting_results_revealed &&
-      leadingVoteCandidates.length > 1
+    lobby?.voting_results_revealed &&
+    highestVoteCount > 0 &&
+    leadingVoteCandidates.length > 1
   )
 
   // Восстанавливаем Lobby после перезагрузки страницы.
@@ -663,6 +662,33 @@ function HomePage() {
     }
   }
 
+  function handleLeaveFinishedGame() {
+    if (
+      !lobby?.current_player_is_host ||
+      lobby.current_phase !== 'finished'
+    ) {
+      return
+    }
+
+    if (
+      !window.confirm(
+        'Выйти из завершённой игры? Результаты партии останутся сохранёнными.',
+      )
+    ) {
+      return
+    }
+
+    sessionStorage.removeItem(PLAYER_SESSION_KEY)
+
+    setLobby(null)
+    setGameCode('')
+    setPlayerName('')
+    setError('')
+    setConnectionError('')
+    setGameActionError('')
+    setCurrentPlayerOnline(false)
+  }
+
   async function handleSubmit(event) {
     event.preventDefault()
 
@@ -817,7 +843,10 @@ function HomePage() {
           onResolveVoting={handleResolveVoting}
         />
       ) : lobby?.current_phase === 'finished' || lobby?.status === 'finished' ? (
-        <FinishedScreen lobby={lobby} />
+        <FinishedScreen
+          lobby={lobby}
+          onLeaveGame={handleLeaveFinishedGame}
+        />
       ) : lobby ? (
         <UnknownPhaseScreen
           lobby={lobby}
