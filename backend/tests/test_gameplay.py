@@ -221,7 +221,7 @@ def test_start_voting_uses_current_round_reveals(
     # Игрок пропустил предыдущий раунд,
     # поэтому у него пока только две раскрытые категории.
     # Но в текущем раунде он уже сделал новое раскрытие.
-    players[0].revealed_indices = [0, 1]
+    players[0].revealed_indices = [0, 2]
 
     players[1].revealed_indices = [0, 1, 2]
     players[2].revealed_indices = [0, 1, 2]
@@ -235,7 +235,7 @@ def test_start_voting_uses_current_round_reveals(
                 details={
                     "round": 3,
                     "player_id": player.id,
-                    "category_key": "profession",
+                    "category_key": "physical_health",
                 },
             )
         )
