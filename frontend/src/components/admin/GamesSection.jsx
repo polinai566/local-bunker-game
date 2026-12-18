@@ -272,6 +272,7 @@ function GamesSection({ token, cards, onSessionExpired }) {
         text: '',
         must_include_card_ids: [],
         must_exclude_card_ids: [],
+        condition: null,
       },
     ])
   }
@@ -352,6 +353,9 @@ function GamesSection({ token, cards, onSessionExpired }) {
         must_exclude_card_ids: [
           ...(ending.must_exclude_card_ids || []),
         ],
+        condition: ending.condition
+          ? JSON.parse(JSON.stringify(ending.condition))
+          : null,
       })),
     )
 
@@ -479,6 +483,9 @@ function GamesSection({ token, cards, onSessionExpired }) {
           text: ending.text.trim(),
           must_include_card_ids: ending.must_include_card_ids,
           must_exclude_card_ids: ending.must_exclude_card_ids,
+          condition: ending.condition
+            ? JSON.parse(JSON.stringify(ending.condition))
+            : null,
         })),
         action_cards: actionCards.map((card) => ({
           title: card.title,
@@ -667,6 +674,9 @@ function GamesSection({ token, cards, onSessionExpired }) {
           must_exclude_card_ids: [
             ...ending.must_exclude_card_ids,
           ],
+          condition: ending.condition
+            ? JSON.parse(JSON.stringify(ending.condition))
+            : null,
         })),
         action_cards: (game.action_cards || []).map((card) => ({
           title: card.title,

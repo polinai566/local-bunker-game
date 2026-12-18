@@ -9,11 +9,11 @@ export const ACTION_CARD_TYPE_OPTIONS = [
   },
   {
     value: 'protect_from_vote',
-    label: 'Защита при голосовании',
+    label: 'Защита от выбывания на один раунд',
   },
   {
     value: 'block_vote_against_owner',
-    label: 'Запрет голосовать против владельца',
+    label: 'Запрет голосования против владельца',
   },
   {
     value: 'force_reveal_category',

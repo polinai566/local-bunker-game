@@ -1,6 +1,7 @@
 from typing import Annotated, Any, Literal
 from datetime import datetime
 from action_card_constants import ACTION_CARD_TYPES
+from services.ending_conditions import validate_ending_condition
 
 from pydantic import (
     BaseModel,
@@ -261,6 +262,8 @@ class GameEnding(BaseModel):
 
     must_include_card_ids: list[PositiveInt] = Field(default_factory=list)
     must_exclude_card_ids: list[PositiveInt] = Field(default_factory=list)
+
+    condition: dict[str, Any] | None = None
 
     @model_validator(mode="after")
     def validate_card_conditions(self):
@@ -559,6 +562,7 @@ class GameCreate(BaseModel):
             if (
                 not ending.must_include_card_ids
                 and not ending.must_exclude_card_ids
+                and ending.condition is None
             )
         ]
 

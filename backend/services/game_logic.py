@@ -1,5 +1,6 @@
 from models import Game, Player, PlayerCharacterOverride
 from schemas import CharacterCardRead, RevealedCardFieldRead
+from services.ending_conditions import evaluate_ending_condition
 
 
 CHARACTER_FIELD_DEFINITIONS = [
@@ -148,11 +149,16 @@ def _build_revealed_fields(
 
 
 def _build_ending_text(game: Game, players: list[Player]) -> str:
-    survivor_card_ids = {
-        player.character_card_id
+    survivors = [
+        player
         for player in players
         if not player.is_eliminated
-        and player.character_card_id is not None
+    ]
+
+    survivor_card_ids = {
+        player.character_card_id
+        for player in survivors
+        if player.character_card_id is not None
     }
 
     eliminated_card_ids = {
@@ -168,28 +174,51 @@ def _build_ending_text(game: Game, players: list[Player]) -> str:
         must_include = set(
             ending.get("must_include_card_ids", [])
         )
+
         must_exclude = set(
             ending.get("must_exclude_card_ids", [])
         )
 
-        if not must_include and not must_exclude:
+        condition = ending.get("condition")
+
+        # Полностью пустая концовка считается дефолтной.
+        if (
+            not must_include
+            and not must_exclude
+            and condition is None
+        ):
             if fallback_text is None:
                 fallback_text = ending.get("text")
+
             continue
 
-        if (
+        # Сначала проверяем старые условия по ID карточек.
+        legacy_conditions_match = (
             must_include.issubset(survivor_card_ids)
             and must_exclude.issubset(eliminated_card_ids)
-        ):
-            return ending["text"]
+        )
+
+        if not legacy_conditions_match:
+            continue
+
+        # Затем, если задано логическое условие,
+        # проверяем его по актуальным характеристикам.
+        if condition is not None:
+            if not evaluate_ending_condition(
+                condition,
+                survivors,
+                get_player_category_value,
+            ):
+                continue
+
+        return ending["text"]
 
     if fallback_text:
         return fallback_text
 
     survivor_names = [
         player.name
-        for player in players
-        if not player.is_eliminated
+        for player in survivors
     ]
 
     return (
