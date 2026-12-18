@@ -299,6 +299,28 @@ class GameCreate(BaseModel):
                     "не выбранную для игры"
                 )
 
+        unconditional_endings = [
+            index
+            for index, ending in enumerate(self.endings)
+            if (
+                not ending.must_include_card_ids
+                and not ending.must_exclude_card_ids
+            )
+        ]
+
+        if len(unconditional_endings) > 1:
+            raise ValueError(
+                "Можно задать только одну дефолтную концовку"
+            )
+
+        if (
+            unconditional_endings
+            and unconditional_endings[0] != len(self.endings) - 1
+        ):
+            raise ValueError(
+                "Дефолтная концовка должна находиться последней"
+            )
+
         return self
 
 

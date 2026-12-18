@@ -51,6 +51,8 @@ def _build_ending_text(game: Game, players: list[Player]) -> str:
         and player.character_card_id is not None
     }
 
+    fallback_text = None
+
     for ending in game.endings or []:
         must_include = set(
             ending.get("must_include_card_ids", [])
@@ -59,11 +61,19 @@ def _build_ending_text(game: Game, players: list[Player]) -> str:
             ending.get("must_exclude_card_ids", [])
         )
 
+        if not must_include and not must_exclude:
+            if fallback_text is None:
+                fallback_text = ending.get("text")
+            continue
+
         if (
             must_include.issubset(survivor_card_ids)
             and must_exclude.issubset(eliminated_card_ids)
         ):
             return ending["text"]
+
+    if fallback_text:
+        return fallback_text
 
     survivor_names = [
         player.name

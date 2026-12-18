@@ -183,6 +183,11 @@ function GamesSection({ token, cards, onSessionExpired }) {
     const numPlayers = Number(gameForm.num_players)
     const endThreshold = Number(gameForm.end_threshold)
 
+    if (!Number.isInteger(numPlayers) || numPlayers < 3) {
+      setError('Для создания игры необходимо минимум три игрока.')
+      return
+    }
+
     if (gameForm.character_card_ids.length !== numPlayers) {
       setError(
         `Для ${numPlayers} игроков нужно выбрать ровно ${numPlayers} карточек.`,
@@ -524,7 +529,7 @@ function GamesSection({ token, cards, onSessionExpired }) {
                 id="num-players"
                 name="num_players"
                 type="number"
-                min="2"
+                min="3"
                 step="1"
                 value={gameForm.num_players}
                 onChange={handleGameFormChange}

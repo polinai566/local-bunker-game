@@ -366,10 +366,10 @@ def start_game(
             player for player in players if not player.is_host
         ]
 
-        if game.num_players < 2:
+        if game.num_players < 3:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail="Для игры необходимо минимум два игрока",
+                detail="Для игры необходимо минимум три игрока",
             )
 
         if len(regular_players) != game.num_players:
