@@ -10,10 +10,12 @@ from sqlalchemy.pool import StaticPool
 from database import Base, get_db
 from models import CharacterCard, Game, Player, utc_now
 from routers.gameplay import router as gameplay_router
+from routers.action_cards import router as action_cards_router
 
 
 test_app = FastAPI()
 test_app.include_router(gameplay_router)
+test_app.include_router(action_cards_router)
 
 
 @pytest.fixture

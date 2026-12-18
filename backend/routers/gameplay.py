@@ -36,10 +36,17 @@ from services.game_logic import (
     CHARACTER_FIELD_DEFINITIONS,
     _build_ending_text,
     _build_revealed_fields,
+    _build_effective_character_card,
 )
 from services.locks import join_lock
 from services.presence import _get_online_player_ids, mark_player_online
 from services.action_cards import create_initial_action_card_bank
+from services.action_card_effects import (
+    get_pending_forced_reveal,
+    is_player_protected,
+    is_vote_blocked,
+    expire_round_effects
+)
 
 router = APIRouter()
 
@@ -737,6 +744,24 @@ def reveal_category(
                 detail="Карточка персонажа не назначена",
             )
 
+        forced_effect = get_pending_forced_reveal(
+            db,
+            current_player.id,
+            game.current_round,
+        )
+
+        if (
+            forced_effect is not None
+            and forced_effect.category_key != data.category_key
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "В этом раунде необходимо раскрыть категорию, "
+                    "указанную в эффекте ActionCard"
+                ),
+            )
+
         category_index = next(
             index
             for index, (key, _) in enumerate(
@@ -790,6 +815,10 @@ def reveal_category(
                 },
             )
         )
+
+        if forced_effect is not None:
+            forced_effect.is_active = False
+            forced_effect.is_resolved = True
 
         db.commit()
 
@@ -1052,6 +1081,28 @@ def cast_vote(
             raise HTTPException(
                 409,
                 "Выбывший игрок не может голосовать",
+            )
+
+        if is_player_protected(
+            db,
+            game.id,
+            target_player.id,
+            game.current_round,
+        ):
+            raise HTTPException(
+                409,
+                "Этот игрок защищён от голосования в текущем раунде",
+            )
+
+        if is_vote_blocked(
+            db,
+            game.id,
+            current_player.id,
+            target_player.id,
+        ):
+            raise HTTPException(
+                409,
+                "Вы не можете голосовать против владельца этой ActionCard",
             )
 
         runoff_attempt = _get_runoff_attempt(
@@ -1354,6 +1405,7 @@ def resolve_voting(
         )
 
         attempt_number = 2 if runoff_attempt is not None else 1
+        resolved_round = game.current_round
 
         if data.decision == "keep":
             db.add(
@@ -1462,6 +1514,12 @@ def resolve_voting(
             else:
                 game.current_round += 1
                 game.current_phase = "reveal"
+
+        expire_round_effects(
+            db,
+            game.id,
+            resolved_round,
+        )
 
         db.commit()
 
@@ -1618,9 +1676,30 @@ def get_game_state(
                 effect_type=instance.definition.effect_type,
                 category_key=instance.definition.category_key,
                 is_used=instance.is_used,
+                require_same_visibility=(
+                    instance.definition.require_same_visibility
+                ),
             )
             for instance in owned_instances
         ]
+
+    current_player_forced_reveal_category = None
+
+    if (
+        game.current_phase == "reveal"
+        and not current_player.is_host
+        and not current_player.is_eliminated
+    ):
+        forced_effect = get_pending_forced_reveal(
+            db,
+            current_player.id,
+            game.current_round,
+        )
+
+        if forced_effect is not None:
+            current_player_forced_reveal_category = (
+                forced_effect.category_key
+            )
 
     online_player_ids = _get_online_player_ids(game.id)
 
@@ -1820,7 +1899,7 @@ def get_game_state(
         ),
 
         character_card=(
-            current_player.character_card
+            _build_effective_character_card(current_player)
             if all_cards_assigned and not current_player.is_host
             else None
         ),
@@ -1829,7 +1908,7 @@ def get_game_state(
             [
                 PlayerCharacterCardRead(
                     player_name=player.name,
-                    character_card=player.character_card,
+                    character_card=_build_effective_character_card(player),
                 )
                 for player in regular_players
             ]
@@ -1857,6 +1936,9 @@ def get_game_state(
         ending_text=game.ending_text,
         current_player_action_cards=current_player_action_cards,
         action_card_reserve_count=action_card_reserve_count,
+        current_player_forced_reveal_category=(
+            current_player_forced_reveal_category
+        ),
     )
 
 

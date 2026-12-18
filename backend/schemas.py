@@ -213,6 +213,7 @@ class PlayerActionCardRead(BaseModel):
     description: str
     effect_type: str
     category_key: str | None
+    require_same_visibility: bool = False
     is_used: bool
     
 
@@ -252,6 +253,7 @@ class GameStateRead(GameLobbyRead):
 
     character_card: CharacterCardRead | None = None
     character_assignments: list[PlayerCharacterCardRead] | None = None
+    current_player_forced_reveal_category: str | None = None
 
 
 class GameEnding(BaseModel):
@@ -374,6 +376,14 @@ class GameActionCardCreate(BaseModel):
         return self
 
 
+class UseActionCardRequest(GameJoinRequest):
+    action_card_instance_id: PositiveInt
+
+    target_player_id: PositiveInt | None = None
+
+    category_key: ActionCardCategoryKey | None = None
+
+
 class GameCreate(BaseModel):
     code: GameCode
     apocalypse_text: GameText
@@ -397,7 +407,7 @@ class GameCreate(BaseModel):
             )
 
         # Проверяем индивидуальную колоду ActionCards.
-        if self.action_cards:
+        if self.action_cards or self.num_players >= 6:
             total_copies = sum(
                 card.max_copies
                 for card in self.action_cards

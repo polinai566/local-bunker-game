@@ -148,6 +148,12 @@ class Player(Base):
     game: Mapped["Game"] = relationship(back_populates="players")
     character_card: Mapped["CharacterCard | None"] = relationship()
 
+    character_overrides: Mapped[list["PlayerCharacterOverride"]] = relationship(
+        back_populates="player",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+
 
 class Vote(Base):
     __tablename__ = "votes"
@@ -491,6 +497,144 @@ class ActionCardReplacementCard(Base):
 
     definition: Mapped["GameActionCard"] = relationship(
         back_populates="replacement_cards",
+    )
+
+    character_card: Mapped["CharacterCard"] = relationship()
+
+
+class PlayerCharacterOverride(Base):
+    """
+    Изменённое значение конкретной характеристики игрока.
+    Исходная CharacterCard остаётся нетронутой.
+    """
+
+    __tablename__ = "player_character_overrides"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "player_id",
+            "category_key",
+            name="uq_player_character_override",
+        ),
+        Index(
+            "ix_player_character_overrides_game_player",
+            "game_id",
+            "player_id",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+    game_id: Mapped[int] = mapped_column(
+        ForeignKey("games.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+
+    player_id: Mapped[int] = mapped_column(
+        ForeignKey("players.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+
+    category_key: Mapped[str] = mapped_column(
+        String(40),
+        nullable=False,
+    )
+
+    value: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+    )
+
+    player: Mapped["Player"] = relationship(
+        back_populates="character_overrides",
+    )
+
+
+class ActionCardEffect(Base):
+    """
+    Запись об использовании ActionCard.
+
+    Хранит как мгновенные эффекты, так и эффекты,
+    действующие до конца раунда или партии.
+    """
+
+    __tablename__ = "action_card_effects"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "action_card_instance_id",
+            name="uq_action_card_effect_instance",
+        ),
+        Index(
+            "ix_action_card_effects_game_type",
+            "game_id",
+            "effect_type",
+        ),
+        Index(
+            "ix_action_card_effects_target",
+            "game_id",
+            "target_player_id",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+    game_id: Mapped[int] = mapped_column(
+        ForeignKey("games.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+
+    action_card_instance_id: Mapped[int] = mapped_column(
+        ForeignKey("action_card_instances.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+
+    effect_type: Mapped[str] = mapped_column(
+        String(50),
+        nullable=False,
+    )
+
+    owner_player_id: Mapped[int] = mapped_column(
+        ForeignKey("players.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+
+    target_player_id: Mapped[int | None] = mapped_column(
+        ForeignKey("players.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+
+    category_key: Mapped[str | None] = mapped_column(
+        String(40),
+        nullable=True,
+    )
+
+    start_round: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+    )
+
+    due_round: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+    )
+
+    is_active: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+    )
+
+    is_resolved: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime,
+        nullable=False,
+        default=utc_now,
     )
 
 

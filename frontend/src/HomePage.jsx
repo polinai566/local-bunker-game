@@ -711,6 +711,63 @@ function HomePage() {
     }
   }
 
+  async function handleActivateActionCard(payload) {
+    if (!lobby || lobby.current_player_is_host) {
+      return false
+    }
+
+    setGameActionError('')
+
+    try {
+      const response = await fetch('/api/action-cards/activate', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          code: lobby.code,
+          name: lobby.current_player_name,
+          ...payload,
+        }),
+      })
+
+      if (!response.ok) {
+        throw new Error(
+          await getErrorMessage(
+            response,
+            'Не удалось использовать ActionCard',
+          ),
+        )
+      }
+
+      const params = new URLSearchParams({
+        code: lobby.code,
+        player_name: lobby.current_player_name,
+      })
+
+      const stateResponse = await fetch(
+        `/api/games/state?${params.toString()}`,
+      )
+
+      if (!stateResponse.ok) {
+        throw new Error(
+          await getErrorMessage(
+            stateResponse,
+            'Карта использована, но не удалось обновить состояние игры',
+          ),
+        )
+      }
+
+      setLobby(await stateResponse.json())
+      setConnectionError('')
+
+      return true
+    } catch (err) {
+      setGameActionError(err.message)
+      return false
+    }
+  }
+
   async function handleLeaveFinishedGame() {
     if (
       !lobby?.current_player_is_host ||
@@ -850,6 +907,10 @@ function HomePage() {
           cards={lobby.current_player_action_cards || []}
           isHost={lobby.current_player_is_host}
           reserveCount={lobby.action_card_reserve_count || 0}
+          players={lobby.players}
+          currentPlayerId={currentPlayerData?.id}
+          currentPhase={lobby.current_phase}
+          onActivate={handleActivateActionCard}
         />
       )}
 

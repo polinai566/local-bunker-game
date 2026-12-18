@@ -39,6 +39,19 @@ export default function RevealScreen({
       )}
 
       <ConnectionWarning message={connectionError} />
+
+      {lobby.current_player_forced_reveal_category && (
+        <div className="lobby-waiting">
+          Эффект ActionCard: в этом раунде вы обязаны раскрыть
+          категорию «
+          {CHARACTER_FIELDS.find(
+            (field) =>
+              field.key === lobby.current_player_forced_reveal_category,
+          )?.label || lobby.current_player_forced_reveal_category}
+          ».
+        </div>
+      )}
+
       <ActionError message={gameActionError} />
 
       {lobby.current_player_is_host ? (
@@ -172,7 +185,11 @@ export default function RevealScreen({
                           onClick={() => onRevealCategory(field.key)}
                           disabled={
                             hasRevealedThisRound ||
-                            revealingCategory !== null
+                            revealingCategory !== null ||
+                            (
+                              lobby.current_player_forced_reveal_category &&
+                              lobby.current_player_forced_reveal_category !== field.key
+                            )
                           }
                         >
                           {revealingCategory === field.key

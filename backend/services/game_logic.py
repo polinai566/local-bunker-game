@@ -1,5 +1,5 @@
-from models import Game, Player
-from schemas import RevealedCardFieldRead
+from models import Game, Player, PlayerCharacterOverride
+from schemas import CharacterCardRead, RevealedCardFieldRead
 
 
 CHARACTER_FIELD_DEFINITIONS = [
@@ -12,6 +12,84 @@ CHARACTER_FIELD_DEFINITIONS = [
     ("hobby", "Хобби"),
     ("extra", "Дополнительная информация"),
 ]
+
+
+def get_player_category_value(
+    player: Player,
+    category_key: str,
+) -> str:
+    """
+    Возвращает актуальное значение характеристики игрока:
+    изменённое или исходное.
+    """
+
+    if player.character_card is None:
+        raise ValueError("У игрока нет карточки персонажа")
+
+    override = next(
+        (
+            item
+            for item in player.character_overrides
+            if item.category_key == category_key
+        ),
+        None,
+    )
+
+    if override is not None:
+        return override.value
+
+    return getattr(player.character_card, category_key)
+
+
+def set_player_category_value(
+    player: Player,
+    category_key: str,
+    value: str,
+) -> None:
+    """
+    Создаёт или обновляет персональное значение характеристики.
+    """
+
+    if player.character_card is None:
+        raise ValueError("У игрока нет карточки персонажа")
+
+    override = next(
+        (
+            item
+            for item in player.character_overrides
+            if item.category_key == category_key
+        ),
+        None,
+    )
+
+    if override is None:
+        player.character_overrides.append(
+            PlayerCharacterOverride(
+                game_id=player.game_id,
+                category_key=category_key,
+                value=value,
+            )
+        )
+    else:
+        override.value = value
+
+
+def _build_effective_character_card(
+    player: Player,
+) -> CharacterCardRead | None:
+    if player.character_card is None:
+        return None
+
+    values = {
+        key: get_player_category_value(player, key)
+        for key, _ in CHARACTER_FIELD_DEFINITIONS
+    }
+
+    return CharacterCardRead(
+        id=player.character_card.id,
+        label=player.character_card.label,
+        **values,
+    )
 
 
 def _build_revealed_fields(
@@ -27,7 +105,7 @@ def _build_revealed_fields(
         RevealedCardFieldRead(
             key=key,
             label=label,
-            value=getattr(player.character_card, key),
+            value=get_player_category_value(player, key),
         )
         for index, (key, label) in enumerate(
             CHARACTER_FIELD_DEFINITIONS
