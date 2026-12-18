@@ -303,6 +303,71 @@ ActionCardCategoryKey = Literal[
 ]
 
 
+class ActionCardTemplateCreate(BaseModel):
+    title: CardLabel
+    description: CardText
+
+    effect_type: ActionCardEffectType
+    category_key: ActionCardCategoryKey | None = None
+
+    @model_validator(mode="after")
+    def validate_template(self):
+        category_required_types = {
+            "exchange_fixed_category",
+            "force_reveal_category",
+            "replace_fixed_category",
+        }
+
+        category_required = (
+            self.effect_type in category_required_types
+        )
+
+        if category_required and self.category_key is None:
+            raise ValueError(
+                "Для этого типа ActionCard необходимо указать категорию"
+            )
+
+        if not category_required and self.category_key is not None:
+            raise ValueError(
+                "Для этого типа ActionCard категория не задаётся"
+            )
+
+        return self
+
+
+class ActionCardTemplateRead(ActionCardTemplateCreate):
+    id: int
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ActionCardTemplateImport(ActionCardTemplateCreate):
+    id: PositiveInt
+
+
+class ActionCardTemplatesImport(BaseModel):
+    format: Literal["local-bunker-game.action-card-templates"]
+    version: Literal[1]
+
+    templates: list[ActionCardTemplateImport] = Field(
+        default_factory=list
+    )
+
+    @model_validator(mode="after")
+    def validate_unique_ids(self):
+        template_ids = [
+            template.id
+            for template in self.templates
+        ]
+
+        if len(template_ids) != len(set(template_ids)):
+            raise ValueError(
+                "В файле есть повторяющиеся ID шаблонов"
+            )
+
+        return self
+
+
 class GameActionCardCreate(BaseModel):
     title: CardLabel
     description: CardText

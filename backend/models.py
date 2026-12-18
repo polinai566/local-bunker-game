@@ -38,6 +38,38 @@ class CharacterCard(Base):
     extra: Mapped[str] = mapped_column(Text, nullable=False)
 
 
+class ActionCardTemplate(Base):
+    """
+    Шаблон ActionCard для повторного использования
+    при создании новых игр.
+
+    Настройки конкретной партии сюда не входят.
+    """
+    __tablename__ = "action_card_templates"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+    title: Mapped[str] = mapped_column(
+        String(120),
+        nullable=False,
+    )
+
+    description: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+    )
+
+    effect_type: Mapped[str] = mapped_column(
+        String(50),
+        nullable=False,
+    )
+
+    category_key: Mapped[str | None] = mapped_column(
+        String(40),
+        nullable=True,
+    )
+
+
 class Game(Base):
     __tablename__ = "games"
 

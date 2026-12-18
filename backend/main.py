@@ -10,6 +10,7 @@ from routers.gameplay import router as gameplay_router
 from routers.games_admin import router as games_admin_router
 from routers.health import router as health_router
 from routers.action_cards import router as action_cards_router
+from routers.action_card_templates import router as action_card_templates_router
 
 
 @asynccontextmanager
@@ -30,3 +31,4 @@ app.include_router(character_cards_router)
 app.include_router(games_admin_router)
 app.include_router(gameplay_router)
 app.include_router(action_cards_router)
+app.include_router(action_card_templates_router)

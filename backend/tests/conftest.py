@@ -9,13 +9,15 @@ from sqlalchemy.pool import StaticPool
 
 from database import Base, get_db
 from models import CharacterCard, Game, Player, utc_now
+from auth import require_admin
 from routers.gameplay import router as gameplay_router
 from routers.action_cards import router as action_cards_router
-
+from routers.action_card_templates import router as action_card_templates_router
 
 test_app = FastAPI()
 test_app.include_router(gameplay_router)
 test_app.include_router(action_cards_router)
+test_app.include_router(action_card_templates_router)
 
 
 @pytest.fixture
@@ -131,3 +133,14 @@ def make_game(db_session):
         return game, host, players
 
     return factory
+
+
+@pytest.fixture
+def admin_client(client):
+    test_app.dependency_overrides[require_admin] = (
+        lambda: "test-admin"
+    )
+
+    yield client
+
+    test_app.dependency_overrides.pop(require_admin, None)
