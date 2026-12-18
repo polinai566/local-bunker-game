@@ -143,6 +143,29 @@ def _get_round_vote_summary(
     return valid_votes, voted_player_ids, vote_counts
 
 
+def _get_players_revealed_this_round(
+    db: Session,
+    game_id: int,
+    round_number: int,
+) -> set[int]:
+    logs = db.scalars(
+        select(ActionLog).where(
+            ActionLog.game_id == game_id,
+            ActionLog.action == "category_revealed",
+        )
+    ).all()
+
+    return {
+        details["player_id"]
+        for log in logs
+        if (
+            (details := log.details or {}).get("round")
+            == round_number
+            and "player_id" in details
+        )
+    }
+
+
 def _game_room_is_closed(
     db: Session,
     game_id: int,

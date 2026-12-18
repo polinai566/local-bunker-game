@@ -810,7 +810,7 @@ def test_forced_runoff_announcement_closes_unsubmitted_votes(
     add_runoff_votes(
         db_session,
         attempt,
-        players[:1],
+        players,
         [1],
     )
 
