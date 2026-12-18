@@ -37,6 +37,8 @@ from services.game_logic import (
     _build_ending_text,
     _build_revealed_fields,
     _build_effective_character_card,
+    build_character_card_snapshot,
+    get_player_character_card_snapshot,
 )
 from services.locks import join_lock
 from services.presence import _get_online_player_ids, mark_player_online
@@ -549,15 +551,16 @@ def assign_characters(
                 detail="Некорректный список карточек игры",
             )
 
-        existing_card_ids = set(
-            db.scalars(
-                select(CharacterCard.id).where(
+        cards_by_id = {
+            card.id: card
+            for card in db.scalars(
+                select(CharacterCard).where(
                     CharacterCard.id.in_(card_ids)
                 )
             ).all()
-        )
-
-        if existing_card_ids != set(card_ids):
+        }
+        
+        if set(cards_by_id) != set(card_ids):
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="Некоторые выбранные карточки больше не существуют",
@@ -567,6 +570,11 @@ def assign_characters(
 
         for player, card_id in zip(regular_players, card_ids):
             player.character_card_id = card_id
+
+            player.character_card_snapshot = (
+                build_character_card_snapshot(cards_by_id[card_id])
+            )
+
             player.revealed_indices = []
 
         try:
@@ -738,7 +746,7 @@ def reveal_category(
                 detail="Выбывший игрок не может раскрывать характеристики",
             )
 
-        if current_player.character_card is None:
+        if get_player_character_card_snapshot(current_player) is None:
             raise HTTPException(
                 status_code=409,
                 detail="Карточка персонажа не назначена",
@@ -1714,7 +1722,7 @@ def get_game_state(
     all_cards_assigned = (
         len(regular_players) == game.num_players
         and all(
-            player.character_card is not None
+            get_player_character_card_snapshot(player) is not None
             for player in regular_players
         )
     )
@@ -1873,9 +1881,8 @@ def get_game_state(
                 eliminated_round=player.eliminated_round,
 
                 character_card_label=(
-                    player.character_card.label
+                    get_player_character_card_snapshot(player)["label"]
                     if all_cards_assigned
-                    and player.character_card is not None
                     else None
                 ),
 

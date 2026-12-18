@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from migrations import run_sqlite_snapshot_migrations
 
 from auth import get_admin_password
 from database import Base, engine
@@ -17,6 +18,7 @@ from routers.action_card_templates import router as action_card_templates_router
 async def lifespan(app: FastAPI):
     get_admin_password()
     Base.metadata.create_all(bind=engine)
+    run_sqlite_snapshot_migrations(engine)
     yield
 
 

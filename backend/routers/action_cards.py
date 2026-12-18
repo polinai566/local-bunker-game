@@ -26,6 +26,7 @@ from services.game_logic import (
     CHARACTER_FIELD_DEFINITIONS,
     get_player_category_value,
     set_player_category_value,
+    build_character_card_snapshot,
 )
 from services.locks import join_lock
 
@@ -412,13 +413,25 @@ def activate_action_card(
                 category_key,
             )
 
-            available_sources = [
-                source
-                for source in definition.replacement_cards
-                if not source.is_used
-                and getattr(source.character_card, category_key)
-                != current_value
-            ]
+            available_sources = []
+
+            for source in definition.replacement_cards:
+                if source.is_used:
+                    continue
+
+                source_snapshot = source.character_card_snapshot
+
+                if source_snapshot is None:
+                    source_snapshot = build_character_card_snapshot(
+                        source.character_card
+                    )
+
+                replacement_value = source_snapshot[category_key]
+
+                if replacement_value != current_value:
+                    available_sources.append(
+                        (source, replacement_value)
+                    )
 
             if not available_sources:
                 raise HTTPException(
@@ -426,11 +439,8 @@ def activate_action_card(
                     "В резерве больше нет подходящих значений для замены этой категории",
                 )
 
-            source = random.choice(available_sources)
-
-            replacement_value = getattr(
-                source.character_card,
-                category_key,
+            source, replacement_value = random.choice(
+                available_sources
             )
 
             set_player_category_value(

@@ -164,6 +164,11 @@ class Player(Base):
         nullable=True,
     )
 
+    character_card_snapshot: Mapped[dict[str, Any] | None] = mapped_column(
+        JSON,
+        nullable=True,
+    )
+
     revealed_indices: Mapped[list[int]] = mapped_column(
         JSON, nullable=False, default=list
     )
@@ -510,6 +515,11 @@ class ActionCardReplacementCard(Base):
     character_card_id: Mapped[int] = mapped_column(
         ForeignKey("character_cards.id", ondelete="RESTRICT"),
         nullable=False,
+    )
+
+    character_card_snapshot: Mapped[dict[str, Any] | None] = mapped_column(
+        JSON,
+        nullable=True,
     )
 
     is_used: Mapped[bool] = mapped_column(

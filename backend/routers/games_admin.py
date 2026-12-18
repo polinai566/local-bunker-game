@@ -172,6 +172,9 @@ def duplicate_game(
                 replacement_cards=[
                     ActionCardReplacementCard(
                         character_card_id=item.character_card_id,
+                        character_card_snapshot=deepcopy(
+                            item.character_card_snapshot
+                        ),
                     )
                     for item in card.replacement_cards
                 ],

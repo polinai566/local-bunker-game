@@ -14,16 +14,47 @@ CHARACTER_FIELD_DEFINITIONS = [
 ]
 
 
+def build_character_card_snapshot(card) -> dict:
+    """
+    Формирует независимый снимок исходной карточки персонажа.
+    """
+    return {
+        "id": card.id,
+        "label": card.label,
+        **{
+            key: getattr(card, key)
+            for key, _ in CHARACTER_FIELD_DEFINITIONS
+        },
+    }
+
+
+def get_player_character_card_snapshot(player) -> dict | None:
+    """
+    Возвращает снимок карточки игрока.
+
+    Для старых записей, где снимок ещё не создавался,
+    использует текущую CharacterCard как временный источник.
+    """
+    if player.character_card_snapshot is not None:
+        return player.character_card_snapshot
+
+    if player.character_card is None:
+        return None
+
+    return build_character_card_snapshot(player.character_card)
+
+
 def get_player_category_value(
     player: Player,
     category_key: str,
 ) -> str:
     """
-    Возвращает актуальное значение характеристики игрока:
-    изменённое или исходное.
+    Возвращает актуальное значение характеристики:
+    из снимка исходной карточки или из переопределения.
     """
+    card_snapshot = get_player_character_card_snapshot(player)
 
-    if player.character_card is None:
+    if card_snapshot is None:
         raise ValueError("У игрока нет карточки персонажа")
 
     override = next(
@@ -38,7 +69,7 @@ def get_player_category_value(
     if override is not None:
         return override.value
 
-    return getattr(player.character_card, category_key)
+    return card_snapshot[category_key]
 
 
 def set_player_category_value(
@@ -50,7 +81,7 @@ def set_player_category_value(
     Создаёт или обновляет персональное значение характеристики.
     """
 
-    if player.character_card is None:
+    if get_player_character_card_snapshot(player) is None:
         raise ValueError("У игрока нет карточки персонажа")
 
     override = next(
@@ -77,7 +108,9 @@ def set_player_category_value(
 def _build_effective_character_card(
     player: Player,
 ) -> CharacterCardRead | None:
-    if player.character_card is None:
+    card_snapshot = get_player_character_card_snapshot(player)
+
+    if card_snapshot is None:
         return None
 
     values = {
@@ -86,8 +119,8 @@ def _build_effective_character_card(
     }
 
     return CharacterCardRead(
-        id=player.character_card.id,
-        label=player.character_card.label,
+        id=card_snapshot["id"],
+        label=card_snapshot["label"],
         **values,
     )
 
@@ -96,7 +129,7 @@ def _build_revealed_fields(
     player: Player,
     reveal_all: bool = False,
 ):
-    if player.character_card is None:
+    if get_player_character_card_snapshot(player) is None:
         return []
 
     revealed_indices = set(player.revealed_indices or [])
