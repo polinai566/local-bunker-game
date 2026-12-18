@@ -1083,28 +1083,6 @@ def cast_vote(
                 "Выбывший игрок не может голосовать",
             )
 
-        if is_player_protected(
-            db,
-            game.id,
-            target_player.id,
-            game.current_round,
-        ):
-            raise HTTPException(
-                409,
-                "Этот игрок защищён от голосования в текущем раунде",
-            )
-
-        if is_vote_blocked(
-            db,
-            game.id,
-            current_player.id,
-            target_player.id,
-        ):
-            raise HTTPException(
-                409,
-                "Вы не можете голосовать против владельца этой ActionCard",
-            )
-
         runoff_attempt = _get_runoff_attempt(
             db, game.id, game.current_round
         )
@@ -1164,6 +1142,28 @@ def cast_vote(
             raise HTTPException(
                 409,
                 "При переголосовании можно выбирать только лидеров первого голосования",
+            )
+
+        if is_player_protected(
+            db,
+            game.id,
+            target_player.id,
+            game.current_round,
+        ):
+            raise HTTPException(
+                409,
+                "Этот игрок защищён от голосования в текущем раунде",
+            )
+
+        if is_vote_blocked(
+            db,
+            game.id,
+            current_player.id,
+            target_player.id,
+        ):
+            raise HTTPException(
+                409,
+                "Вы не можете голосовать против владельца этой ActionCard",
             )
 
         if runoff_attempt is None:
