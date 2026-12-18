@@ -5,8 +5,15 @@ from sqlalchemy.orm import Session
 
 from auth import require_admin
 from database import get_db
-from models import CharacterCard, Game
+from models import (
+    ActionCardReplacementCard,
+    CharacterCard,
+    Game,
+    GameActionCard,
+    Player,
+)
 from schemas import CharacterCardCreate, CharacterCardRead, CharacterCardsImport
+from services.game_logic import build_character_card_snapshot
 
 router = APIRouter()
 
@@ -145,6 +152,75 @@ def create_character_card(
     card = CharacterCard(**card_data.model_dump())
 
     db.add(card)
+    db.commit()
+    db.refresh(card)
+
+    return card
+
+
+@router.put(
+    "/api/character-cards/{card_id}",
+    response_model=CharacterCardRead,
+)
+def update_character_card(
+    card_id: int,
+    card_data: CharacterCardCreate,
+    db: Session = Depends(get_db),
+    _: str = Depends(require_admin),
+):
+    card = db.get(CharacterCard, card_id)
+
+    if card is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Карточка не найдена",
+        )
+
+    # Запоминаем прежнее содержимое до изменения библиотеки.
+    old_snapshot = build_character_card_snapshot(card)
+
+    historical_statuses = ("active", "finished")
+
+    # Снимки для игроков в старых активных и завершённых партиях.
+    historical_players = db.scalars(
+        select(Player)
+        .join(Game, Player.game_id == Game.id)
+        .where(
+            Player.character_card_id == card_id,
+            Player.character_card_snapshot.is_(None),
+            Game.status.in_(historical_statuses),
+        )
+    ).all()
+
+    for player in historical_players:
+        player.character_card_snapshot = dict(old_snapshot)
+
+    # Снимки для карточек-источников ActionCards.
+    historical_sources = db.scalars(
+        select(ActionCardReplacementCard)
+        .join(
+            GameActionCard,
+            ActionCardReplacementCard.game_action_card_id
+            == GameActionCard.id,
+        )
+        .join(
+            Game,
+            GameActionCard.game_id == Game.id,
+        )
+        .where(
+            ActionCardReplacementCard.character_card_id == card_id,
+            ActionCardReplacementCard.character_card_snapshot.is_(None),
+            Game.status.in_(historical_statuses),
+        )
+    ).all()
+
+    for source in historical_sources:
+        source.character_card_snapshot = dict(old_snapshot)
+
+    # Обновляем саму карточку в библиотеке.
+    for field, value in card_data.model_dump().items():
+        setattr(card, field, value)
+
     db.commit()
     db.refresh(card)
 
