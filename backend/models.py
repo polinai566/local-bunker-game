@@ -183,6 +183,112 @@ class Vote(Base):
     target: Mapped["Player"] = relationship(foreign_keys=[target_player_id])
 
 
+class RunoffVotingAttempt(Base):
+    """
+    Повторная попытка голосования при ничьей.
+    """
+
+    __tablename__ = "runoff_voting_attempts"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "game_id",
+            "round",
+            name="uq_runoff_attempt_per_game_round",
+        ),
+        CheckConstraint(
+            "round > 0",
+            name="ck_runoff_attempt_round",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+    game_id: Mapped[int] = mapped_column(
+        ForeignKey("games.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+
+    round: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+    )
+
+    eligible_target_ids: Mapped[list[int]] = mapped_column(
+        JSON,
+        nullable=False,
+        default=list,
+    )
+
+    results_revealed: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime,
+        nullable=False,
+        default=utc_now,
+    )
+
+    votes: Mapped[list["RunoffVote"]] = relationship(
+        back_populates="attempt",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+
+
+class RunoffVote(Base):
+    """Голос игрока в повторной попытке голосования."""
+
+    __tablename__ = "runoff_votes"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "runoff_attempt_id",
+            "voter_player_id",
+            name="uq_runoff_votes_voter_per_attempt",
+        ),
+        CheckConstraint(
+            "voter_player_id != target_player_id",
+            name="ck_runoff_votes_no_self_voting",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+    runoff_attempt_id: Mapped[int] = mapped_column(
+        ForeignKey(
+            "runoff_voting_attempts.id",
+            ondelete="CASCADE",
+        ),
+        nullable=False,
+    )
+
+    voter_player_id: Mapped[int] = mapped_column(
+        ForeignKey("players.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+
+    target_player_id: Mapped[int] = mapped_column(
+        ForeignKey("players.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+
+    attempt: Mapped["RunoffVotingAttempt"] = relationship(
+        back_populates="votes"
+    )
+
+    voter: Mapped["Player"] = relationship(
+        foreign_keys=[voter_player_id]
+    )
+
+    target: Mapped["Player"] = relationship(
+        foreign_keys=[target_player_id]
+    )
+
+
 class ActionLog(Base):
     __tablename__ = "action_logs"
 

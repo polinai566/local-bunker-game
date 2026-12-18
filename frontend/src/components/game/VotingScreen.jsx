@@ -41,6 +41,8 @@ export default function VotingScreen({
   highestVoteCount,
   hasVoteTie,
   leadingVoteCandidates,
+  startingRunoffVoting,
+  onStartRunoffVoting,
   tieBreakPlayerId,
   onTieBreakPlayerIdChange,
   resolvingVoting,
@@ -97,7 +99,11 @@ export default function VotingScreen({
       <ActionError message={gameActionError} />
 
       <div className="voting-progress">
-        <span>Получено голосов</span>
+        <span>
+          {lobby.voting_attempt === 2
+            ? 'Повторное голосование — выбор только между лидерами'
+            : 'Получено голосов'}
+        </span>
         <strong>
           {lobby.votes_submitted} из {lobby.votes_required}
         </strong>
@@ -161,38 +167,59 @@ export default function VotingScreen({
               <h2>Результаты объявлены</h2>
 
               {hasVoteTie && (
-                <div className="vote-select-group">
-                  <label htmlFor="tie-break-player">
-                    Ничья. Кого исключить?
-                  </label>
+                <>
+                  <div className="vote-select-group">
+                    <label htmlFor="tie-break-player">
+                      {lobby.voting_attempt === 1
+                        ? 'Ничья. Кого исключить?'
+                        : 'Повторная ничья. Кого исключить?'}
+                    </label>
 
-                  <select
-                    id="tie-break-player"
-                    className="voting-select"
-                    value={tieBreakPlayerId}
-                    onChange={(event) =>
-                      onTieBreakPlayerIdChange(event.target.value)
-                    }
-                  >
-                    <option value="">
-                      Выберите игрока
-                    </option>
-
-                    {leadingVoteCandidates.map((candidate) => (
-                      <option
-                        key={candidate.player_id}
-                        value={candidate.player_id}
-                      >
-                        {candidate.player_name}
+                    <select
+                      id="tie-break-player"
+                      className="voting-select"
+                      value={tieBreakPlayerId}
+                      onChange={(event) =>
+                        onTieBreakPlayerIdChange(event.target.value)
+                      }
+                    >
+                      <option value="">
+                        Выберите игрока
                       </option>
-                    ))}
-                  </select>
 
-                  <p className="field-hint">
-                    Выберите одного из участников с наибольшим
-                    количеством голосов.
-                  </p>
-                </div>
+                      {leadingVoteCandidates.map((candidate) => (
+                        <option
+                          key={candidate.player_id}
+                          value={candidate.player_id}
+                        >
+                          {candidate.player_name}
+                        </option>
+                      ))}
+                    </select>
+
+                    <p className="field-hint">
+                      {lobby.voting_attempt === 1
+                        ? 'Можно самостоятельно выбрать лидера или запустить повторное голосование между ними.'
+                        : 'Повторное голосование снова закончилось ничьей. Выберите одного из лидеров или пропустите исключение.'}
+                    </p>
+                  </div>
+
+                  {lobby.voting_attempt === 1 &&
+                    lobby.runoff_available && (
+                      <button
+                        type="button"
+                        className="button button-secondary button-full"
+                        onClick={onStartRunoffVoting}
+                        disabled={
+                          startingRunoffVoting || resolvingVoting
+                        }
+                      >
+                        {startingRunoffVoting
+                          ? 'Запускаем повторное голосование...'
+                          : 'Провести повторное голосование между лидерами'}
+                      </button>
+                    )}
+                </>
               )}
 
               {highestVoteCount === 0 && (
@@ -246,15 +273,19 @@ export default function VotingScreen({
               <h2>Кого исключить из бункера?</h2>
 
               <p className="muted">
-                Выберите одного участника. После отправки
-                изменить голос будет нельзя.
+                {lobby.voting_attempt === 2
+                  ? 'Выберите одного из лидеров первого голосования. После отправки изменить голос будет нельзя.'
+                  : 'Выберите одного участника. После отправки изменить голос будет нельзя.'}
               </p>
 
               <div className="voting-target-grid">
                 {activeVotingPlayers
                   .filter(
                     (player) =>
-                      player.name !== lobby.current_player_name,
+                      player.name !== lobby.current_player_name &&
+                      (lobby.allowed_vote_target_ids || []).includes(
+                        player.id,
+                      ),
                   )
                   .map((player) => (
                     <label

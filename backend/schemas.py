@@ -219,6 +219,13 @@ class GameStateRead(GameLobbyRead):
     votes_required: int = 0
     voting_complete: bool = False
     voting_results_revealed: bool = False
+    voting_attempt: int = 1
+
+    runoff_available: bool = False
+
+    allowed_vote_target_ids: list[int] = Field(
+        default_factory=list
+    )
 
     voting_results: list[VotingResultRead] = Field(
         default_factory=list

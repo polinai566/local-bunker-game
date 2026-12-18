@@ -45,6 +45,7 @@ function HomePage() {
   const [submittingVote, setSubmittingVote] = useState(false)
   const [resolvingVoting, setResolvingVoting] = useState(false)
   const [revealingVotingResults, setRevealingVotingResults] = useState(false)
+  const [startingRunoffVoting, setStartingRunoffVoting] = useState(false)
   const [tieBreakPlayerId, setTieBreakPlayerId] = useState('')
 
   function returnToJoinScreen() {
@@ -550,6 +551,25 @@ function HomePage() {
     )
   }
 
+  async function handleStartRunoffVoting() {
+    if (
+      !lobby?.current_player_is_host ||
+      !lobby.runoff_available ||
+      startingRunoffVoting
+    ) {
+      return
+    }
+
+    setTieBreakPlayerId('')
+    setSelectedVoteTargetId('')
+
+    return handleHostPhaseAction(
+      '/api/games/start-runoff-voting',
+      'Не удалось запустить повторное голосование',
+      setStartingRunoffVoting,
+    )
+  }
+
   async function handleCastVote() {
     if (
       !lobby ||
@@ -877,6 +897,8 @@ function HomePage() {
           highestVoteCount={highestVoteCount}
           hasVoteTie={hasVoteTie}
           leadingVoteCandidates={leadingVoteCandidates}
+          startingRunoffVoting={startingRunoffVoting}
+          onStartRunoffVoting={handleStartRunoffVoting}
           tieBreakPlayerId={tieBreakPlayerId}
           onTieBreakPlayerIdChange={setTieBreakPlayerId}
           resolvingVoting={resolvingVoting}
