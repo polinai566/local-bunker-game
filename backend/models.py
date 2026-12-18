@@ -98,6 +98,12 @@ class Game(Base):
         cascade="all, delete-orphan",
         passive_deletes=True,
     )
+    action_cards: Mapped[list["GameActionCard"]] = relationship(
+        back_populates="game",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="GameActionCard.id",
+    )
 
 
 class Player(Base):
@@ -286,6 +292,205 @@ class RunoffVote(Base):
 
     target: Mapped["Player"] = relationship(
         foreign_keys=[target_player_id]
+    )
+
+
+class GameActionCard(Base):
+    """
+    Настройка одного варианта ActionCard для конкретной игры.
+
+    max_copies — количество физических экземпляров
+    этого варианта в банке игры.
+    """
+
+    __tablename__ = "game_action_cards"
+
+    __table_args__ = (
+        CheckConstraint(
+            "max_copies > 0",
+            name="ck_game_action_cards_max_copies",
+        ),
+        Index(
+            "ix_game_action_cards_game_id",
+            "game_id",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+    game_id: Mapped[int] = mapped_column(
+        ForeignKey("games.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+
+    title: Mapped[str] = mapped_column(
+        String(120),
+        nullable=False,
+    )
+
+    description: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+    )
+
+    effect_type: Mapped[str] = mapped_column(
+        String(50),
+        nullable=False,
+    )
+
+    category_key: Mapped[str | None] = mapped_column(
+        String(40),
+        nullable=True,
+    )
+
+    max_copies: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+    )
+
+    required: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+    )
+
+    # Для обмена конкретной категории:
+    # обязательно ли совпадение видимости у участников.
+    require_same_visibility: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+    )
+
+    game: Mapped["Game"] = relationship(
+        back_populates="action_cards",
+    )
+
+    instances: Mapped[list["ActionCardInstance"]] = relationship(
+        back_populates="definition",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+
+    replacement_cards: Mapped[
+        list["ActionCardReplacementCard"]
+    ] = relationship(
+        back_populates="definition",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="ActionCardReplacementCard.id",
+    )
+
+    @property
+    def replacement_card_ids(self) -> list[int]:
+        return [
+            item.character_card_id
+            for item in self.replacement_cards
+        ]
+
+
+class ActionCardInstance(Base):
+    """
+    Физический экземпляр ActionCard.
+
+    owner_player_id = None означает, что карта находится в резерве.
+    """
+
+    __tablename__ = "action_card_instances"
+
+    __table_args__ = (
+        Index(
+            "ix_action_card_instances_game_owner",
+            "game_id",
+            "owner_player_id",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+    game_id: Mapped[int] = mapped_column(
+        ForeignKey("games.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+
+    definition_id: Mapped[int] = mapped_column(
+        ForeignKey("game_action_cards.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+
+    owner_player_id: Mapped[int | None] = mapped_column(
+        ForeignKey("players.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+
+    is_used: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+    )
+
+    used_round: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+    )
+
+    definition: Mapped["GameActionCard"] = relationship(
+        back_populates="instances",
+    )
+
+    owner: Mapped["Player | None"] = relationship(
+        foreign_keys=[owner_player_id],
+    )
+
+
+class ActionCardReplacementCard(Base):
+    """
+    Дополнительная карточка персонажа, из которой можно
+    получить значение для эффекта замены категории.
+
+    Каждая такая карточка может быть использована один раз.
+    """
+
+    __tablename__ = "action_card_replacement_cards"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "game_action_card_id",
+            "character_card_id",
+            name="uq_action_card_replacement_source",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+    game_action_card_id: Mapped[int] = mapped_column(
+        ForeignKey("game_action_cards.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+
+    character_card_id: Mapped[int] = mapped_column(
+        ForeignKey("character_cards.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+
+    is_used: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+    )
+
+    used_by_player_id: Mapped[int | None] = mapped_column(
+        ForeignKey("players.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+
+    used_at_round: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+    )
+
+    definition: Mapped["GameActionCard"] = relationship(
+        back_populates="replacement_cards",
     )
 
 

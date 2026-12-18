@@ -1,5 +1,6 @@
 from typing import Annotated, Any, Literal
 from datetime import datetime
+from action_card_constants import ACTION_CARD_TYPES
 
 from pydantic import (
     BaseModel,
@@ -204,7 +205,16 @@ class GameLobbyRead(BaseModel):
     players: list[LobbyPlayerRead]
     current_player_name: str
     current_player_is_host: bool
+    
 
+class PlayerActionCardRead(BaseModel):
+    id: int
+    title: str
+    description: str
+    effect_type: str
+    category_key: str | None
+    is_used: bool
+    
 
 class GameStateRead(GameLobbyRead):
     status: str
@@ -230,6 +240,12 @@ class GameStateRead(GameLobbyRead):
     voting_results: list[VotingResultRead] = Field(
         default_factory=list
     )
+
+    current_player_action_cards: list[PlayerActionCardRead] = Field(
+        default_factory=list
+    )
+
+    action_card_reserve_count: int = 0
 
     last_eliminated_player_name: str | None = None
     ending_text: str | None = None
@@ -264,6 +280,100 @@ class GameEnding(BaseModel):
         return self
 
 
+ActionCardEffectType = Literal[
+    "exchange_any_category",
+    "exchange_fixed_category",
+    "protect_from_vote",
+    "block_vote_against_owner",
+    "force_reveal_category",
+    "replace_fixed_category",
+]
+
+ActionCardCategoryKey = Literal[
+    "biology",
+    "profession",
+    "physical_health",
+    "mental_health",
+    "character",
+    "baggage",
+    "hobby",
+    "extra",
+]
+
+
+class GameActionCardCreate(BaseModel):
+    title: CardLabel
+    description: CardText
+
+    effect_type: ActionCardEffectType
+
+    category_key: ActionCardCategoryKey | None = None
+
+    # Максимальное количество экземпляров этого варианта в банке одной игры.
+    max_copies: PositiveInt
+
+    # Хотя бы один экземпляр должен попасть в начальную раздачу.
+    required: bool = False
+
+    # Дополнительное ограничение для фиксированного обмена.
+    require_same_visibility: bool = False
+
+    # Дополнительные карточки-источники для замены категории.
+    replacement_card_ids: list[PositiveInt] = Field(
+        default_factory=list
+    )
+
+    @model_validator(mode="after")
+    def validate_action_card(self):
+        category_required_types = {
+            "exchange_fixed_category",
+            "force_reveal_category",
+            "replace_fixed_category",
+        }
+
+        category_required = (
+            self.effect_type in category_required_types
+        )
+
+        if category_required and self.category_key is None:
+            raise ValueError(
+                "Для этого типа ActionCard необходимо указать категорию"
+            )
+
+        if not category_required and self.category_key is not None:
+            raise ValueError(
+                "Для этого типа ActionCard категория не задаётся"
+            )
+
+        if (
+            self.require_same_visibility
+            and self.effect_type != "exchange_fixed_category"
+        ):
+            raise ValueError(
+                "Это ограничение применимо только к обмену конкретной категории"
+            )
+
+        if self.effect_type == "replace_fixed_category":
+            if len(self.replacement_card_ids) < self.max_copies:
+                raise ValueError(
+                    "Для замены категории необходимо выбрать не меньше дополнительных карточек, чем максимальное количество экземпляров ActionCard"
+                )
+
+            if len(self.replacement_card_ids) != len(
+                set(self.replacement_card_ids)
+            ):
+                raise ValueError(
+                    "В пуле карточек-источников есть повторяющиеся ID"
+                )
+
+        elif self.replacement_card_ids:
+            raise ValueError(
+                "Дополнительные карточки-источники нужны только для типа «Замена конкретной категории»"
+            )
+
+        return self
+
+
 class GameCreate(BaseModel):
     code: GameCode
     apocalypse_text: GameText
@@ -275,12 +385,91 @@ class GameCreate(BaseModel):
 
     endings: list[GameEnding] = Field(min_length=1)
 
+    action_cards: list[GameActionCardCreate] = Field(
+        default_factory=list
+    )
+
     @model_validator(mode="after")
     def validate_game_settings(self):
         if self.end_threshold >= self.num_players:
             raise ValueError(
                 "end_threshold должен быть меньше num_players"
             )
+
+        # Проверяем индивидуальную колоду ActionCards.
+        if self.action_cards:
+            total_copies = sum(
+                card.max_copies
+                for card in self.action_cards
+            )
+
+            if total_copies < self.num_players:
+                raise ValueError(
+                    "Суммарное максимальное количество экземпляров ActionCards должно быть не меньше количества игроков"
+                )
+
+            required_cards = [
+                card
+                for card in self.action_cards
+                if card.required
+            ]
+
+            if len(required_cards) > self.num_players:
+                raise ValueError(
+                    "Обязательных ActionCards больше, чем игроков в партии"
+                )
+
+            # Не разрешаем дублировать один и тот же вариант карты.
+            card_keys = [
+                (card.effect_type, card.category_key)
+                for card in self.action_cards
+            ]
+
+            if len(card_keys) != len(set(card_keys)):
+                raise ValueError(
+                    "Один и тот же вариант ActionCard добавлен в колоду несколько раз"
+                )
+
+            if self.num_players >= 6:
+                configured_types = {
+                    card.effect_type
+                    for card in self.action_cards
+                }
+
+                missing_types = (
+                    set(ACTION_CARD_TYPES) - configured_types
+                )
+
+                if missing_types:
+                    raise ValueError(
+                        "При шести и более игроках в колоде должны быть представлены все шесть типов ActionCards"
+                    )
+
+                required_types = {
+                    card.effect_type
+                    for card in required_cards
+                }
+
+                minimum_required_slots = (
+                    len(required_cards)
+                    + len(set(ACTION_CARD_TYPES) - required_types)
+                )
+
+                if minimum_required_slots > self.num_players:
+                    raise ValueError(
+                        "Невозможно одновременно раздать все обязательные карты и обеспечить присутствие всех шести типов"
+                    )
+
+            replacement_ids = {
+                card_id
+                for card in self.action_cards
+                for card_id in card.replacement_card_ids
+            }
+
+            if replacement_ids & set(self.character_card_ids):
+                raise ValueError(
+                    "Карточки-источники для замен должны быть дополнительными и не должны назначаться игрокам"
+                )
 
         if len(self.character_card_ids) != self.num_players:
             raise ValueError(
@@ -331,6 +520,22 @@ class GameCreate(BaseModel):
         return self
 
 
+class GameActionCardRead(BaseModel):
+    id: int
+    title: str
+    description: str
+    effect_type: str
+    category_key: str | None
+    max_copies: int
+    required: bool
+    require_same_visibility: bool
+    replacement_card_ids: list[int] = Field(
+        default_factory=list
+    )
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 class GameRead(BaseModel):
     id: int
     code: str
@@ -351,6 +556,10 @@ class GameRead(BaseModel):
     created_at: datetime
     started_at: datetime | None
     finished_at: datetime | None
+
+    action_cards: list[GameActionCardRead] = Field(
+        default_factory=list
+    )
 
     model_config = ConfigDict(from_attributes=True)
 

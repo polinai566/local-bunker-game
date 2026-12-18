@@ -15,6 +15,7 @@ from models import (
     RunoffVotingAttempt,
     Vote,
     utc_now,
+    ActionCardInstance,
 )
 from schemas import (
     CastVoteRequest,
@@ -29,6 +30,7 @@ from schemas import (
     VotingResultRead,
     RevealVotingResultsRequest,
     StartVotingRequest,
+    PlayerActionCardRead
 )
 from services.game_logic import (
     CHARACTER_FIELD_DEFINITIONS,
@@ -37,6 +39,7 @@ from services.game_logic import (
 )
 from services.locks import join_lock
 from services.presence import _get_online_player_ids, mark_player_online
+from services.action_cards import create_initial_action_card_bank
 
 router = APIRouter()
 
@@ -558,6 +561,18 @@ def assign_characters(
         for player, card_id in zip(regular_players, card_ids):
             player.character_card_id = card_id
             player.revealed_indices = []
+
+        try:
+            create_initial_action_card_bank(
+                db,
+                game,
+                regular_players,
+            )
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=str(exc),
+            ) from exc
 
         game.current_phase = "character_intro"
 
@@ -1572,6 +1587,41 @@ def get_game_state(
             detail="Игрок не найден",
         )
 
+    current_player_action_cards = []
+    action_card_reserve_count = 0
+
+    if current_player.is_host:
+        action_card_reserve_count = len(
+            db.scalars(
+                select(ActionCardInstance.id).where(
+                    ActionCardInstance.game_id == game.id,
+                    ActionCardInstance.owner_player_id.is_(None),
+                    ActionCardInstance.is_used.is_(False),
+                )
+            ).all()
+        )
+    else:
+        owned_instances = db.scalars(
+            select(ActionCardInstance)
+            .where(
+                ActionCardInstance.game_id == game.id,
+                ActionCardInstance.owner_player_id == current_player.id,
+            )
+            .order_by(ActionCardInstance.id)
+        ).all()
+
+        current_player_action_cards = [
+            PlayerActionCardRead(
+                id=instance.id,
+                title=instance.definition.title,
+                description=instance.definition.description,
+                effect_type=instance.definition.effect_type,
+                category_key=instance.definition.category_key,
+                is_used=instance.is_used,
+            )
+            for instance in owned_instances
+        ]
+
     online_player_ids = _get_online_player_ids(game.id)
 
     regular_players = [
@@ -1805,6 +1855,8 @@ def get_game_state(
         ),
 
         ending_text=game.ending_text,
+        current_player_action_cards=current_player_action_cards,
+        action_card_reserve_count=action_card_reserve_count,
     )
 
 

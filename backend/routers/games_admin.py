@@ -7,7 +7,14 @@ from sqlalchemy.orm import Session
 
 from auth import require_admin
 from database import get_db
-from models import CharacterCard, Game, Player, utc_now
+from models import (
+    ActionCardReplacementCard,
+    CharacterCard,
+    Game,
+    GameActionCard,
+    Player,
+    utc_now,
+)
 from schemas import GameCreate, GameDuplicateRequest, GameRead
 
 router = APIRouter()
@@ -26,6 +33,27 @@ def get_games(
     ).all()
 
 
+def _build_action_card_models(configs):
+    return [
+        GameActionCard(
+            title=card.title,
+            description=card.description,
+            effect_type=card.effect_type,
+            category_key=card.category_key,
+            max_copies=card.max_copies,
+            required=card.required,
+            require_same_visibility=card.require_same_visibility,
+            replacement_cards=[
+                ActionCardReplacementCard(
+                    character_card_id=card_id,
+                )
+                for card_id in card.replacement_card_ids
+            ],
+        )
+        for card in configs
+    ]
+
+
 @router.post(
     "/api/games",
     response_model=GameRead,
@@ -38,15 +66,23 @@ def create_game(
 ):
     selected_ids = set(game_data.character_card_ids)
 
+    replacement_ids = {
+        card_id
+        for card in game_data.action_cards
+        for card_id in card.replacement_card_ids
+    }
+
+    all_referenced_ids = selected_ids | replacement_ids
+
     existing_ids = set(
         db.scalars(
             select(CharacterCard.id).where(
-                CharacterCard.id.in_(selected_ids)
+                CharacterCard.id.in_(all_referenced_ids)
             )
         ).all()
     )
 
-    missing_ids = selected_ids - existing_ids
+    missing_ids = all_referenced_ids - existing_ids
 
     if missing_ids:
         raise HTTPException(
@@ -60,6 +96,9 @@ def create_game(
         num_players=game_data.num_players,
         end_threshold=game_data.end_threshold,
         character_card_ids=game_data.character_card_ids,
+        action_cards=_build_action_card_models(
+            game_data.action_cards
+        ),
         endings=[
             ending.model_dump()
             for ending in game_data.endings
@@ -122,6 +161,25 @@ def duplicate_game(
         ending_text=None,
         started_at=None,
         finished_at=None,
+
+        action_cards=[
+            GameActionCard(
+                title=card.title,
+                description=card.description,
+                effect_type=card.effect_type,
+                category_key=card.category_key,
+                max_copies=card.max_copies,
+                required=card.required,
+                require_same_visibility=card.require_same_visibility,
+                replacement_cards=[
+                    ActionCardReplacementCard(
+                        character_card_id=item.character_card_id,
+                    )
+                    for item in card.replacement_cards
+                ],
+            )
+            for card in original.action_cards
+        ],
     )
 
     new_game.players.append(

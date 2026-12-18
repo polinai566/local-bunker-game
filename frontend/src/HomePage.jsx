@@ -17,6 +17,7 @@ import VotingScreen from './components/game/VotingScreen.jsx'
 import FinishedScreen from './components/game/FinishedScreen.jsx'
 import JoinScreen from './components/game/JoinScreen.jsx'
 import UnknownPhaseScreen from './components/game/UnknownPhaseScreen.jsx'
+import ActionCardSummary from './components/game/ActionCardSummary.jsx'
 
 const PLAYER_SESSION_KEY = 'bunkerPlayerSession'
 
@@ -843,6 +844,14 @@ function HomePage() {
           Администрирование
         </a>
       </header>
+
+      {lobby && (
+        <ActionCardSummary
+          cards={lobby.current_player_action_cards || []}
+          isHost={lobby.current_player_is_host}
+          reserveCount={lobby.action_card_reserve_count || 0}
+        />
+      )}
 
       {restoringSession ? (
         <SessionRestoringScreen />

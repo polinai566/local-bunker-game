@@ -1,7 +1,9 @@
 from sqlalchemy import select, func
 
 from models import (
+    ActionCardInstance,
     ActionLog,
+    GameActionCard,
     RunoffVote,
     RunoffVotingAttempt,
     Vote,
@@ -848,3 +850,81 @@ def test_forced_runoff_announcement_closes_unsubmitted_votes(
     )
 
     assert late_vote.status_code == 409
+
+def test_assign_characters_creates_action_card_bank_and_reserve(
+    client, db_session, make_game
+):
+    game, host, players = make_game(
+        phase="apocalypse",
+    )
+
+    db_session.add_all([
+        GameActionCard(
+            game_id=game.id,
+            title="Обмен категории",
+            description="Обмен выбранной категории.",
+            effect_type="exchange_any_category",
+            max_copies=2,
+            required=True,
+        ),
+        GameActionCard(
+            game_id=game.id,
+            title="Защита",
+            description="Защищает от голосования.",
+            effect_type="protect_from_vote",
+            max_copies=2,
+        ),
+        GameActionCard(
+            game_id=game.id,
+            title="Запрет голоса",
+            description="Запрещает голосовать против владельца.",
+            effect_type="block_vote_against_owner",
+            max_copies=2,
+        ),
+    ])
+
+    db_session.commit()
+
+    response = client.post(
+        "/api/games/assign-characters",
+        json={
+            "code": "TEST01",
+            "name": "Ведущий",
+        },
+    )
+
+    assert response.status_code == 204
+
+    instances = db_session.scalars(
+        select(ActionCardInstance).where(
+            ActionCardInstance.game_id == game.id
+        )
+    ).all()
+
+    assert len(instances) == 6
+
+    assigned = [
+        instance for instance in instances
+        if instance.owner_player_id is not None
+    ]
+
+    reserve = [
+        instance for instance in instances
+        if instance.owner_player_id is None
+    ]
+
+    assert len(assigned) == 3
+    assert len(reserve) == 3
+
+    required_instance_assigned = any(
+        instance.definition.required
+        for instance in assigned
+    )
+
+    assert required_instance_assigned
+
+    player_state = get_state(client, "Анна")
+    host_state = get_state(client, "Ведущий")
+
+    assert len(player_state["current_player_action_cards"]) == 1
+    assert host_state["action_card_reserve_count"] == 3
