@@ -48,6 +48,7 @@ function GamesSection({ token, cards, onSessionExpired }) {
   const [actionCardTemplates, setActionCardTemplates] = useState([])
   const [actionCardTemplatesLoading, setActionCardTemplatesLoading] = useState(true)
   const [templateToAdd, setTemplateToAdd] = useState('')
+  const [editingGameId, setEditingGameId] = useState(null)
 
   useEffect(() => {
     let cancelled = false
@@ -312,6 +313,73 @@ function GamesSection({ token, cards, onSessionExpired }) {
     setEndings((previous) => previous.filter((_, i) => i !== index))
   }
 
+  function resetGameForm() {
+    setGameForm({
+      ...EMPTY_GAME_FORM,
+      character_card_ids: [],
+    })
+    setEndings([])
+    setActionCards([])
+    setTemplateToAdd('')
+    setEditingGameId(null)
+  }
+
+  function cancelEditingGame() {
+    resetGameForm()
+    setError('')
+    setNotice('')
+  }
+
+  function startEditingGame(game) {
+    if (game.status !== 'draft') return
+
+    setEditingGameId(game.id)
+
+    setGameForm({
+      code: game.code,
+      apocalypse_text: game.apocalypse_text,
+      num_players: String(game.num_players),
+      end_threshold: String(game.end_threshold),
+      character_card_ids: [...game.character_card_ids],
+    })
+
+    setEndings(
+      (game.endings || []).map((ending) => ({
+        text: ending.text,
+        must_include_card_ids: [
+          ...(ending.must_include_card_ids || []),
+        ],
+        must_exclude_card_ids: [
+          ...(ending.must_exclude_card_ids || []),
+        ],
+      })),
+    )
+
+    setActionCards(
+      (game.action_cards || []).map((card) => ({
+        template_id: `existing-${game.id}-${card.id}`,
+        title: card.title,
+        description: card.description,
+        effect_type: card.effect_type,
+        category_key: card.category_key || '',
+        max_copies: card.max_copies,
+        require_same_visibility: card.require_same_visibility,
+        replacement_card_ids: [
+          ...(card.replacement_card_ids || []),
+        ],
+      })),
+    )
+
+    setTemplateToAdd('')
+    setError('')
+    setNotice('')
+
+    window.scrollTo({
+      top: 0,
+      behavior: 'smooth',
+    })
+  }
+
   async function handleCreateGame(event) {
     event.preventDefault()
 
@@ -423,18 +491,37 @@ function GamesSection({ token, cards, onSessionExpired }) {
         })),
       }
 
-      const createdGame = await apiRequest('/api/games', {
-        method: 'POST',
+    const isEditing = editingGameId !== null
+
+    const savedGame = await apiRequest(
+      isEditing
+        ? `/api/games/${editingGameId}`
+        : '/api/games',
+      {
+        method: isEditing ? 'PUT' : 'POST',
         body: JSON.stringify(payload),
-      })
+      },
+    )
 
-      if (!createdGame || createdGame.sessionExpired) return
+    if (!savedGame || savedGame.sessionExpired) return
 
-      setGames((previous) => [createdGame, ...previous])
-      setGameForm({ ...EMPTY_GAME_FORM })
-      setEndings([])
-      setNotice(`Игра ${createdGame.code} успешно создана.`)
-      setActionCards([])
+    if (isEditing) {
+      setGames((previous) =>
+        previous.map((item) =>
+          item.id === editingGameId ? savedGame : item,
+        ),
+      )
+    } else {
+      setGames((previous) => [savedGame, ...previous])
+    }
+
+    resetGameForm()
+
+    setNotice(
+      isEditing
+        ? `Игра ${savedGame.code} успешно обновлена.`
+        : `Игра ${savedGame.code} успешно создана.`,
+    )
     } catch (err) {
       setError(err.message)
     } finally {
@@ -717,9 +804,15 @@ function GamesSection({ token, cards, onSessionExpired }) {
 
       <section className="panel game-create-panel">
         <div className="panel-heading">
-          <h2>Создание игры</h2>
+          <h2>
+            {editingGameId !== null
+              ? `Редактирование игры ${gameForm.code}`
+              : 'Создание игры'}
+          </h2>
           <p className="muted">
-            Задайте настройки новой игры и выберите карточки.
+            {editingGameId !== null
+              ? 'Измените настройки черновика игры.'
+              : 'Задайте настройки новой игры и выберите карточки.'}
           </p>
         </div>
 
@@ -1001,7 +1094,9 @@ function GamesSection({ token, cards, onSessionExpired }) {
                           {template.title} — {typeLabel}
                           {categoryLabel
                             ? ` · ${categoryLabel}`
-                            : ''}
+                            : template.effect_type === 'exchange_any_category'
+                              ? ' · категория на выбор игрока'
+                              : ''}
                         </option>
                       )
                     })}
@@ -1037,143 +1132,148 @@ function GamesSection({ token, cards, onSessionExpired }) {
                 В колоду пока не добавлено ни одного шаблона.
               </p>
             ) : (
-              actionCards.map((card, index) => {
-                const isReplacement =
-                  card.effect_type === 'replace_fixed_category'
+              <div className="game-action-card-list">
+                {actionCards.map((card, index) => {
+                  const isReplacement =
+                    card.effect_type === 'replace_fixed_category'
 
-                const isFixedExchange =
-                  card.effect_type === 'exchange_fixed_category'
+                  const isFixedExchange =
+                    card.effect_type === 'exchange_fixed_category'
 
-                const typeLabel =
-                  ACTION_CARD_TYPE_OPTIONS.find(
-                    (item) => item.value === card.effect_type,
-                  )?.label || card.effect_type
+                  const typeLabel =
+                    ACTION_CARD_TYPE_OPTIONS.find(
+                      (item) => item.value === card.effect_type,
+                    )?.label || card.effect_type
 
-                const categoryLabel =
-                  ACTION_CARD_CATEGORIES.find(
-                    (item) => item.value === card.category_key,
-                  )?.label
+                  const categoryLabel =
+                    ACTION_CARD_CATEGORIES.find(
+                      (item) => item.value === card.category_key,
+                    )?.label
 
-                return (
-                  <div
-                    className="ending-editor"
-                    key={card.template_id}
-                  >
-                    <div className="ending-heading">
-                      <div>
-                        <strong>{card.title}</strong>
-                        <p className="field-hint">
-                          {typeLabel}
-                          {categoryLabel ? ` · ${categoryLabel}` : ''}
-                        </p>
+                  {card.effect_type === 'exchange_any_category'
+                    ? ' · категорию выбирает игрок'
+                    : ''}
+
+                  return (
+                    <div
+                      className="game-action-card-editor"
+                      key={card.template_id}
+                    >
+                      <div className="game-action-card-heading">
+                        <div className="game-action-card-title">
+                          <strong>{card.title}</strong>
+
+                          <p className="game-action-card-meta">
+                            {typeLabel}
+                            {categoryLabel ? ` · ${categoryLabel}` : ''}
+                            {card.effect_type === 'exchange_any_category'
+                              ? ' · категорию выбирает игрок'
+                              : ''}
+                          </p>
+                        </div>
+
+                        <button
+                          type="button"
+                          className="text-button text-button-danger game-action-card-remove"
+                          onClick={() =>
+                            setActionCards((previous) =>
+                              previous.filter((_, i) => i !== index),
+                            )
+                          }
+                        >
+                          Удалить из колоды
+                        </button>
                       </div>
 
-                      <button
-                        type="button"
-                        className="text-button text-button-danger"
-                        onClick={() =>
-                          setActionCards((previous) =>
-                            previous.filter((_, i) => i !== index),
-                          )
-                        }
-                      >
-                        Удалить из колоды
-                      </button>
-                    </div>
+                      <p className="game-action-card-description">
+                        {card.description}
+                      </p>
 
-                    <p className="action-card-template-description">
-                      {card.description}
-                    </p>
+                      {isFixedExchange && (
+                        <label className="condition-option game-action-card-option">
+                          <input
+                            type="checkbox"
+                            checked={card.require_same_visibility}
+                            onChange={(event) =>
+                              updateActionCard(index, {
+                                require_same_visibility: event.target.checked,
+                              })
+                            }
+                          />
+                          Требовать одинаковую видимость категории у обоих игроков
+                        </label>
+                      )}
 
-                    {isFixedExchange && (
-                      <label className="condition-option">
+                      <div className="game-field game-action-card-field">
+                        <label htmlFor={`action-card-copies-${index}`}>
+                          Максимальное количество экземпляров в игре
+                        </label>
+
                         <input
-                          type="checkbox"
-                          checked={card.require_same_visibility}
+                          id={`action-card-copies-${index}`}
+                          type="number"
+                          min="1"
+                          step="1"
+                          value={card.max_copies}
                           onChange={(event) =>
                             updateActionCard(index, {
-                              require_same_visibility:
-                                event.target.checked,
+                              max_copies: event.target.value,
                             })
                           }
+                          required
                         />
-                        Требовать одинаковую видимость категории
-                        у обоих игроков
-                      </label>
-                    )}
-
-                    <div className="game-field">
-                      <label>
-                        Максимальное количество экземпляров в игре
-                      </label>
-
-                      <input
-                        type="number"
-                        min="1"
-                        step="1"
-                        value={card.max_copies}
-                        onChange={(event) =>
-                          updateActionCard(index, {
-                            max_copies: event.target.value,
-                          })
-                        }
-                        required
-                      />
-                    </div>
-
-                    {isReplacement && (
-                      <div className="condition-group">
-                        <strong>
-                          Дополнительные карточки-источники
-                        </strong>
-
-                        <p className="field-hint">
-                          Выбрано: {card.replacement_card_ids.length}.
-                          Минимум: {Number(card.max_copies) || 1}.
-                          Карточки не должны назначаться игрокам.
-                        </p>
-
-                        {cards.map((sourceCard) => {
-                          const assignedToPlayer =
-                            gameForm.character_card_ids.includes(
-                              sourceCard.id,
-                            )
-
-                          return (
-                            <label
-                              className="condition-option"
-                              key={sourceCard.id}
-                            >
-                              <input
-                                type="checkbox"
-                                checked={card.replacement_card_ids.includes(
-                                  sourceCard.id,
-                                )}
-                                disabled={assignedToPlayer}
-                                onChange={(event) =>
-                                  toggleReplacementCard(
-                                    index,
-                                    sourceCard.id,
-                                    event.target.checked,
-                                  )
-                                }
-                              />
-
-                              {sourceCard.label}
-
-                              {assignedToPlayer && (
-                                <span className="field-hint">
-                                  {' '}— выбрана игроку
-                                </span>
-                              )}
-                            </label>
-                          )
-                        })}
                       </div>
-                    )}
-                  </div>
-                )
-              })
+
+                      {isReplacement && (
+                        <div className="condition-group game-action-card-sources">
+                          <strong>Дополнительные карточки-источники</strong>
+
+                          <p className="field-hint">
+                            Выбрано: {card.replacement_card_ids.length}.
+                            Минимум: {Number(card.max_copies) || 1}.
+                            Карточки не должны назначаться игрокам.
+                          </p>
+
+                          {cards.map((sourceCard) => {
+                            const assignedToPlayer =
+                              gameForm.character_card_ids.includes(sourceCard.id)
+
+                            return (
+                              <label
+                                className="condition-option"
+                                key={sourceCard.id}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={card.replacement_card_ids.includes(
+                                    sourceCard.id,
+                                  )}
+                                  disabled={assignedToPlayer}
+                                  onChange={(event) =>
+                                    toggleReplacementCard(
+                                      index,
+                                      sourceCard.id,
+                                      event.target.checked,
+                                    )
+                                  }
+                                />
+
+                                {sourceCard.label}
+
+                                {assignedToPlayer && (
+                                  <span className="field-hint">
+                                    {' '}— выбрана игроку
+                                  </span>
+                                )}
+                              </label>
+                            )
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
             )}
           </div>
 
@@ -1188,6 +1288,16 @@ function GamesSection({ token, cards, onSessionExpired }) {
           >
             {saving ? 'Создание...' : 'Создать игру'}
           </button>
+          {editingGameId !== null && (
+            <button
+              type="button"
+              className="button button-secondary button-full"
+              onClick={cancelEditingGame}
+              disabled={saving}
+            >
+              Отменить редактирование
+            </button>
+          )}
         </form>
       </section>
 
@@ -1298,6 +1408,16 @@ function GamesSection({ token, cards, onSessionExpired }) {
                 </details>
 
                 <div className="game-actions">
+                  {game.status === 'draft' && (
+                    <button
+                      type="button"
+                      className="button button-secondary button-small"
+                      disabled={processingId === game.id}
+                      onClick={() => startEditingGame(game)}
+                    >
+                      Редактировать
+                    </button>
+                  )}
                   {game.status === 'draft' && (
                     <button
                       type="button"

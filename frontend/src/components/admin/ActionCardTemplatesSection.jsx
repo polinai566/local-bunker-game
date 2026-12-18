@@ -143,15 +143,10 @@ export default function ActionCardTemplatesSection({
   }
 
   function handleEffectTypeChange(effectType) {
-    const categoryRequired =
-      ACTION_CARD_CATEGORY_REQUIRED.has(effectType)
-
     setFormData((previous) => ({
       ...previous,
       effect_type: effectType,
-      category_key: categoryRequired
-        ? previous.category_key || 'profession'
-        : '',
+      category_key: '',
     }))
   }
 
@@ -408,6 +403,19 @@ export default function ActionCardTemplatesSection({
                 </option>
               ))}
             </select>
+            {categoryRequired && (
+              <p className="field-hint">
+                Категория будет закреплена за этим шаблоном и использована
+                при применении карты.
+              </p>
+            )}
+
+            {formData.effect_type === 'exchange_any_category' && (
+              <p className="field-hint">
+                Категорию для обмена выберет игрок непосредственно при
+                использовании карты. Биология для этого эффекта недоступна.
+              </p>
+            )}
           </div>
 
           {categoryRequired && (
@@ -533,7 +541,7 @@ export default function ActionCardTemplatesSection({
                 key={template.id}
               >
                 <div className="action-card-template-heading">
-                  <div>
+                  <div className="action-card-template-title">
                     <strong>{template.title}</strong>
                     <span className="card-id">
                       ID: {template.id}
@@ -564,8 +572,13 @@ export default function ActionCardTemplatesSection({
 
                 <p className="action-card-template-meta">
                   {getTypeLabel(template.effect_type)}
+
                   {template.category_key
                     ? ` · ${getCategoryLabel(template.category_key)}`
+                    : ''}
+
+                  {template.effect_type === 'exchange_any_category'
+                    ? ' · категорию выбирает игрок'
                     : ''}
                 </p>
 

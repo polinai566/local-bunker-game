@@ -1,15 +1,15 @@
 export const ACTION_CARD_TYPE_OPTIONS = [
   {
     value: 'exchange_any_category',
-    label: 'Обмен категории на выбор',
+    label: 'Обмен картами любой категории на выбор',
   },
   {
     value: 'exchange_fixed_category',
-    label: 'Обмен конкретной категории',
+    label: 'Обмен картами фиксированной категории',
   },
   {
     value: 'protect_from_vote',
-    label: 'Защита от голосования',
+    label: 'Защита при голосовании',
   },
   {
     value: 'block_vote_against_owner',
@@ -17,11 +17,11 @@ export const ACTION_CARD_TYPE_OPTIONS = [
   },
   {
     value: 'force_reveal_category',
-    label: 'Принудительное раскрытие',
+    label: 'Принудительное раскрытие карты',
   },
   {
     value: 'replace_fixed_category',
-    label: 'Замена конкретной категории',
+    label: 'Замена карты фиксированной категории',
   },
 ]
 

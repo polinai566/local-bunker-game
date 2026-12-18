@@ -127,6 +127,102 @@ def create_game(
     return game
 
 
+@router.put(
+    "/api/games/{game_id}",
+    response_model=GameRead,
+)
+def update_game(
+    game_id: int,
+    game_data: GameCreate,
+    db: Session = Depends(get_db),
+    _: str = Depends(require_admin),
+):
+    game = db.get(Game, game_id)
+
+    if game is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Игра не найдена",
+        )
+
+    if game.status != "draft":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Редактировать можно только черновики игр",
+        )
+
+    # Дополнительная защита от изменения игры, в которой уже появились обычные участники.
+    joined_player_id = db.scalar(
+        select(Player.id)
+        .where(
+            Player.game_id == game.id,
+            Player.is_host.is_(False),
+        )
+        .limit(1)
+    )
+
+    if joined_player_id is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Нельзя изменить игру после подключения игроков",
+        )
+
+    selected_ids = set(game_data.character_card_ids)
+
+    replacement_ids = {
+        card_id
+        for card in game_data.action_cards
+        for card_id in card.replacement_card_ids
+    }
+
+    all_referenced_ids = selected_ids | replacement_ids
+
+    existing_ids = set(
+        db.scalars(
+            select(CharacterCard.id).where(
+                CharacterCard.id.in_(all_referenced_ids)
+            )
+        ).all()
+    )
+
+    missing_ids = all_referenced_ids - existing_ids
+
+    if missing_ids:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Карточки не найдены: {sorted(missing_ids)}",
+        )
+
+    game.code = game_data.code.upper()
+    game.apocalypse_text = game_data.apocalypse_text
+    game.num_players = game_data.num_players
+    game.end_threshold = game_data.end_threshold
+    game.character_card_ids = game_data.character_card_ids
+
+    game.endings = [
+        ending.model_dump()
+        for ending in game_data.endings
+    ]
+
+    game.action_cards = _build_action_card_models(
+        game_data.action_cards
+    )
+
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Игра с таким кодом уже существует",
+        ) from exc
+
+    db.refresh(game)
+
+    return game
+
+
 @router.post(
     "/api/games/{game_id}/duplicate",
     response_model=GameRead,

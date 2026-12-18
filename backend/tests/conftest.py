@@ -11,6 +11,7 @@ from database import Base, get_db
 from models import CharacterCard, Game, Player, utc_now
 from auth import require_admin
 from routers.gameplay import router as gameplay_router
+from routers.games_admin import router as games_admin_router
 from routers.action_cards import router as action_cards_router
 from routers.action_card_templates import router as action_card_templates_router
 from routers.character_cards import router as character_cards_router
@@ -20,6 +21,7 @@ test_app.include_router(gameplay_router)
 test_app.include_router(action_cards_router)
 test_app.include_router(action_card_templates_router)
 test_app.include_router(character_cards_router)
+test_app.include_router(games_admin_router)
 
 
 @pytest.fixture
