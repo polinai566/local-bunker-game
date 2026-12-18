@@ -502,6 +502,21 @@ class GameActionCardCreate(BaseModel):
         return self
 
 
+class GameWorldCardCreate(BaseModel):
+    title: CardLabel
+    description: CardText
+    source_template_id: PositiveInt | None = None
+
+
+class GameWorldCardRead(BaseModel):
+    id: int
+    title: str
+    description: str
+    source_template_id: int | None = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 class UseActionCardRequest(GameJoinRequest):
     action_card_instance_id: PositiveInt
 
@@ -525,12 +540,35 @@ class GameCreate(BaseModel):
         default_factory=list
     )
 
+    event_cards: list[GameWorldCardCreate] = Field(
+        default_factory=list
+    )
+
+    room_cards: list[GameWorldCardCreate] = Field(
+        default_factory=list
+    )
+
     @model_validator(mode="after")
     def validate_game_settings(self):
         if self.end_threshold >= self.num_players:
             raise ValueError(
                 "end_threshold должен быть меньше num_players"
             )
+
+        for deck_name, deck in (
+            ("событий", self.event_cards),
+            ("помещений", self.room_cards),
+        ):
+            template_ids = [
+                card.source_template_id
+                for card in deck
+                if card.source_template_id is not None
+            ]
+
+            if len(template_ids) != len(set(template_ids)):
+                raise ValueError(
+                    f"В колоде {deck_name} один шаблон добавлен несколько раз"
+                )
 
         # Проверяем индивидуальную колоду ActionCards.
         if self.action_cards or self.num_players >= 6:
@@ -680,6 +718,14 @@ class GameRead(BaseModel):
     finished_at: datetime | None
 
     action_cards: list[GameActionCardRead] = Field(
+        default_factory=list
+    )
+
+    event_cards: list[GameWorldCardRead] = Field(
+        default_factory=list
+    )
+
+    room_cards: list[GameWorldCardRead] = Field(
         default_factory=list
     )
 

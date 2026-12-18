@@ -12,6 +12,8 @@ from models import (
     CharacterCard,
     Game,
     GameActionCard,
+    GameEventCard,
+    GameRoomCard,
     Player,
     utc_now,
 )
@@ -48,6 +50,17 @@ def _build_action_card_models(configs):
                 )
                 for card_id in card.replacement_card_ids
             ],
+        )
+        for card in configs
+    ]
+
+
+def _build_world_card_models(configs, model):
+    return [
+        model(
+            source_template_id=card.source_template_id,
+            title=card.title,
+            description=card.description,
         )
         for card in configs
     ]
@@ -97,6 +110,14 @@ def create_game(
         character_card_ids=game_data.character_card_ids,
         action_cards=_build_action_card_models(
             game_data.action_cards
+        ),
+        event_cards=_build_world_card_models(
+            game_data.event_cards,
+            GameEventCard,
+        ),
+        room_cards=_build_world_card_models(
+            game_data.room_cards,
+            GameRoomCard,
         ),
         endings=[
             ending.model_dump()
@@ -208,6 +229,16 @@ def update_game(
         game_data.action_cards
     )
 
+    game.event_cards = _build_world_card_models(
+        game_data.event_cards,
+        GameEventCard,
+    )
+
+    game.room_cards = _build_world_card_models(
+        game_data.room_cards,
+        GameRoomCard,
+    )
+
     try:
         db.commit()
     except IntegrityError as exc:
@@ -276,6 +307,24 @@ def duplicate_game(
                 ],
             )
             for card in original.action_cards
+        ],
+
+        event_cards=[
+            GameEventCard(
+                source_template_id=card.source_template_id,
+                title=card.title,
+                description=card.description,
+            )
+            for card in original.event_cards
+        ],
+
+        room_cards=[
+            GameRoomCard(
+                source_template_id=card.source_template_id,
+                title=card.title,
+                description=card.description,
+            )
+            for card in original.room_cards
         ],
     )
 

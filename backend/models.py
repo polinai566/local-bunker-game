@@ -178,6 +178,19 @@ class Game(Base):
         passive_deletes=True,
         order_by="GameActionCard.id",
     )
+    event_cards: Mapped[list["GameEventCard"]] = relationship(
+        back_populates="game",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="GameEventCard.id",
+    )
+
+    room_cards: Mapped[list["GameRoomCard"]] = relationship(
+        back_populates="game",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="GameRoomCard.id",
+    )
 
 
 class Player(Base):
@@ -473,6 +486,88 @@ class GameActionCard(Base):
             item.character_card_id
             for item in self.replacement_cards
         ]
+
+
+class GameEventCard(Base):
+    """Снимок карты события, включённой в конкретную игру."""
+
+    __tablename__ = "game_event_cards"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "game_id",
+            "source_template_id",
+            name="uq_game_event_cards_template_per_game",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+    game_id: Mapped[int] = mapped_column(
+        ForeignKey("games.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+
+    # Только для идентификации исходного шаблона.
+    # Внешнего ключа намеренно нет: снимок должен жить независимо.
+    source_template_id: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+    )
+
+    title: Mapped[str] = mapped_column(
+        String(120),
+        nullable=False,
+    )
+
+    description: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+    )
+
+    game: Mapped["Game"] = relationship(
+        back_populates="event_cards",
+    )
+
+
+class GameRoomCard(Base):
+    """Снимок карты помещения, включённой в конкретную игру."""
+
+    __tablename__ = "game_room_cards"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "game_id",
+            "source_template_id",
+            name="uq_game_room_cards_template_per_game",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+    game_id: Mapped[int] = mapped_column(
+        ForeignKey("games.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+
+    source_template_id: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+    )
+
+    title: Mapped[str] = mapped_column(
+        String(120),
+        nullable=False,
+    )
+
+    description: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+    )
+
+    game: Mapped["Game"] = relationship(
+        back_populates="room_cards",
+    )
 
 
 class ActionCardInstance(Base):
