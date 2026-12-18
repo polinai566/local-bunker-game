@@ -319,15 +319,9 @@ def activate_action_card(
 
         # 3. Защита владельца от голосования.
         elif effect_type == "protect_from_vote":
-            if game.current_round < 1:
-                raise HTTPException(
-                    409,
-                    "Раунд ещё не начался",
-                )
-
             target = owner
             category_key = None
-
+        
             effect_is_active = True
             effect_is_resolved = False
 

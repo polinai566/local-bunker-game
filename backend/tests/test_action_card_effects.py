@@ -242,6 +242,59 @@ def test_protection_blocks_votes_against_owner(
     assert response.status_code == 409
 
 
+def test_protection_can_be_activated_during_character_intro(
+    client, db_session, make_game
+):
+    game, host, players = make_game(
+        phase="character_intro",
+        round_number=0,
+    )
+
+    owner, voter = players[:2]
+
+    instance = create_action_card(
+        db_session,
+        game,
+        owner,
+        "protect_from_vote",
+    )
+
+    response = activate(
+        client,
+        owner,
+        instance,
+    )
+
+    assert response.status_code == 204
+
+    effect = db_session.scalar(
+        select(ActionCardEffect).where(
+            ActionCardEffect.action_card_instance_id == instance.id
+        )
+    )
+
+    assert effect is not None
+    assert effect.start_round == 1
+    assert effect.target_player_id == owner.id
+    assert effect.is_active is True
+
+    # Переходим к первому голосованию.
+    game.current_phase = "voting"
+    game.current_round = 1
+    db_session.commit()
+
+    vote_response = client.post(
+        "/api/games/vote",
+        json={
+            "code": "TEST01",
+            "name": voter.name,
+            "target_player_id": owner.id,
+        },
+    )
+
+    assert vote_response.status_code == 409
+
+
 def test_protection_cannot_be_activated_after_voting_starts(
     client, db_session, make_game
 ):
@@ -354,6 +407,73 @@ def test_forced_reveal_must_be_used_in_next_round(
 
     # Переходим к следующему раунду.
     game.current_round = 2
+    db_session.commit()
+
+    wrong_category = client.post(
+        "/api/games/reveal-category",
+        json={
+            "code": "TEST01",
+            "name": target.name,
+            "category_key": "baggage",
+        },
+    )
+
+    assert wrong_category.status_code == 409
+
+    required_category = client.post(
+        "/api/games/reveal-category",
+        json={
+            "code": "TEST01",
+            "name": target.name,
+            "category_key": "profession",
+        },
+    )
+
+    assert required_category.status_code == 204
+
+    assert effect.is_resolved is True
+    assert effect.is_active is False
+
+
+def test_forced_reveal_during_character_intro_applies_in_first_round(
+    client, db_session, make_game
+):
+    game, host, players = make_game(
+        phase="character_intro",
+        round_number=0,
+    )
+
+    owner, target = players[:2]
+
+    instance = create_action_card(
+        db_session,
+        game,
+        owner,
+        "force_reveal_category",
+        category_key="profession",
+    )
+
+    response = activate(
+        client,
+        owner,
+        instance,
+        target_player_id=target.id,
+    )
+
+    assert response.status_code == 204
+
+    effect = db_session.scalar(
+        select(ActionCardEffect).where(
+            ActionCardEffect.action_card_instance_id == instance.id
+        )
+    )
+
+    assert effect is not None
+    assert effect.due_round == 1
+
+    # Начинается первый раунд.
+    game.current_phase = "reveal"
+    game.current_round = 1
     db_session.commit()
 
     wrong_category = client.post(
