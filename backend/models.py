@@ -354,7 +354,8 @@ class GameActionCard(Base):
         nullable=False,
     )
 
-    required: Mapped[bool] = mapped_column(
+    legacy_required: Mapped[bool] = mapped_column(
+        "required",
         Boolean,
         nullable=False,
         default=False,

@@ -15,7 +15,6 @@ from models import (
     Player,
 )
 
-
 def plan_initial_action_card_distribution(
     definitions: list[GameActionCard],
     player_count: int,
@@ -29,10 +28,11 @@ def plan_initial_action_card_distribution(
     2. Определения карт, которые останутся в резерве.
 
     Учитываются:
-    - обязательные карты;
-    - присутствие всех типов при 6+ игроках;
-    - максимальное разнообразие типов;
-    - случайность внутри подходящих вариантов.
+    - достаточное количество физических экземпляров;
+    - минимум два разных типа при наличии колоды;
+    - присутствие всех шести типов при 6+ игроках;
+    - максимально равномерное распределение типов;
+    - случайность выбора карт и их порядка.
     """
 
     remaining = []
@@ -47,25 +47,24 @@ def plan_initial_action_card_distribution(
             "В банке недостаточно ActionCards для всех игроков"
         )
 
+    available_types = {
+        definition.effect_type
+        for definition in definitions
+    }
+
+    if player_count > 1 and len(available_types) < 2:
+        raise ValueError(
+            "Для разнообразной раздачи необходимо "
+            "не менее двух разных типов ActionCards"
+        )
+
     selected = []
 
-    # Сначала гарантированно добавляем обязательные карты.
-    for definition in definitions:
-        if definition.required:
-            selected.append(definition)
-            remaining.remove(definition)
-
-    # При шести и более игроках обеспечиваем все шесть типов.
+    # При шести и более игроках сначала выбираем по одной карте каждого из шести типов.
     if player_count >= AUTO_INCLUDE_ALL_TYPES_MIN_PLAYERS:
-        selected_types = {
-            definition.effect_type
-            for definition in selected
-        }
+        selected_types = set()
 
         for effect_type in ACTION_CARD_TYPES:
-            if effect_type in selected_types:
-                continue
-
             candidates = [
                 definition
                 for definition in remaining
@@ -83,12 +82,13 @@ def plan_initial_action_card_distribution(
             remaining.remove(chosen)
             selected_types.add(effect_type)
 
+    # Подсчитываем количество выбранных карт каждого типа.
     type_counts = Counter(
         definition.effect_type
         for definition in selected
     )
 
-    # Остальные места заполняем максимально равномерно по типам эффектов.
+    # Остальные места заполняем максимально равномерно.
     while len(selected) < player_count:
         if not remaining:
             raise ValueError(
@@ -118,10 +118,10 @@ def plan_initial_action_card_distribution(
 
         type_counts[chosen.effect_type] += 1
 
+    # Перемешиваем карты перед назначением игрокам.
     random.shuffle(selected)
 
     return selected, remaining
-
 
 def create_initial_action_card_bank(
     db: Session,

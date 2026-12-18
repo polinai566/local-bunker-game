@@ -197,4 +197,30 @@ def test_replacement_card_pool_must_cover_max_copies():
             "max_copies": 3,
             "replacement_card_ids": [10, 11],
         })
-    
+
+def test_action_card_deck_requires_at_least_two_types():
+    payload = make_game_payload()
+
+    payload["action_cards"] = [
+        {
+            "title": "Обмен категории",
+            "description": "Обмен выбранной категории.",
+            "effect_type": "exchange_any_category",
+            "max_copies": 3,
+        },
+    ]
+
+    with pytest.raises(ValidationError):
+        GameCreate.model_validate(payload)
+
+
+def test_legacy_required_flag_is_ignored():
+    card = GameActionCardCreate.model_validate({
+        "title": "Обмен категории",
+        "description": "Обмен выбранной категории.",
+        "effect_type": "exchange_any_category",
+        "max_copies": 1,
+        "required": True,
+    })
+
+    assert not hasattr(card, "required")

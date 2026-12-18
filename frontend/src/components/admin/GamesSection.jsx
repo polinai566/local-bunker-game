@@ -192,7 +192,6 @@ function GamesSection({ token, cards, onSessionExpired }) {
         description: 'Позволяет обменять выбранную категорию.',
         category_key: '',
         max_copies: 1,
-        required: false,
         require_same_visibility: false,
         replacement_card_ids: [],
       },
@@ -551,7 +550,6 @@ function GamesSection({ token, cards, onSessionExpired }) {
           effect_type: card.effect_type,
           category_key: card.category_key,
           max_copies: card.max_copies,
-          required: card.required,
           require_same_visibility: card.require_same_visibility,
           replacement_card_ids: [...(card.replacement_card_ids || [])],
         })),
@@ -1082,20 +1080,6 @@ function GamesSection({ token, cards, onSessionExpired }) {
                         required
                       />
                     </div>
-
-                    <label className="condition-option">
-                      <input
-                        type="checkbox"
-                        checked={card.required}
-                        onChange={(event) =>
-                          updateActionCard(index, {
-                            required: event.target.checked,
-                          })
-                        }
-                      />
-                      Обязательно выдать хотя бы один экземпляр этой карты
-                      в начальной раздаче
-                    </label>
 
                     {isReplacement && (
                       <div className="condition-group">

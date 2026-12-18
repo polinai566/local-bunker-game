@@ -314,9 +314,6 @@ class GameActionCardCreate(BaseModel):
     # Максимальное количество экземпляров этого варианта в банке одной игры.
     max_copies: PositiveInt
 
-    # Хотя бы один экземпляр должен попасть в начальную раздачу.
-    required: bool = False
-
     # Дополнительное ограничение для фиксированного обмена.
     require_same_visibility: bool = False
 
@@ -415,18 +412,20 @@ class GameCreate(BaseModel):
 
             if total_copies < self.num_players:
                 raise ValueError(
-                    "Суммарное максимальное количество экземпляров ActionCards должно быть не меньше количества игроков"
+                    "Суммарное максимальное количество экземпляров "
+                    "ActionCards должно быть не меньше количества игроков"
                 )
 
-            required_cards = [
-                card
+            configured_types = {
+                card.effect_type
                 for card in self.action_cards
-                if card.required
-            ]
+            }
 
-            if len(required_cards) > self.num_players:
+            # Не допускаем раздачу одинакового типа всем игрокам.
+            if self.action_cards and len(configured_types) < 2:
                 raise ValueError(
-                    "Обязательных ActionCards больше, чем игроков в партии"
+                    "Для разнообразной раздачи необходимо добавить "
+                    "не менее двух разных типов ActionCards"
                 )
 
             # Не разрешаем дублировать один и тот же вариант карты.
@@ -437,37 +436,20 @@ class GameCreate(BaseModel):
 
             if len(card_keys) != len(set(card_keys)):
                 raise ValueError(
-                    "Один и тот же вариант ActionCard добавлен в колоду несколько раз"
+                    "Один и тот же вариант ActionCard добавлен "
+                    "в колоду несколько раз"
                 )
 
+            # При шести и более игроках должны присутствовать все шесть типов.
             if self.num_players >= 6:
-                configured_types = {
-                    card.effect_type
-                    for card in self.action_cards
-                }
-
                 missing_types = (
                     set(ACTION_CARD_TYPES) - configured_types
                 )
 
                 if missing_types:
                     raise ValueError(
-                        "При шести и более игроках в колоде должны быть представлены все шесть типов ActionCards"
-                    )
-
-                required_types = {
-                    card.effect_type
-                    for card in required_cards
-                }
-
-                minimum_required_slots = (
-                    len(required_cards)
-                    + len(set(ACTION_CARD_TYPES) - required_types)
-                )
-
-                if minimum_required_slots > self.num_players:
-                    raise ValueError(
-                        "Невозможно одновременно раздать все обязательные карты и обеспечить присутствие всех шести типов"
+                        "При шести и более игроках в колоде должны "
+                        "быть представлены все шесть типов ActionCards"
                     )
 
             replacement_ids = {
@@ -478,7 +460,8 @@ class GameCreate(BaseModel):
 
             if replacement_ids & set(self.character_card_ids):
                 raise ValueError(
-                    "Карточки-источники для замен должны быть дополнительными и не должны назначаться игрокам"
+                    "Карточки-источники для замен должны быть дополнительными "
+                    "и не должны назначаться игрокам"
                 )
 
         if len(self.character_card_ids) != self.num_players:
@@ -537,7 +520,6 @@ class GameActionCardRead(BaseModel):
     effect_type: str
     category_key: str | None
     max_copies: int
-    required: bool
     require_same_visibility: bool
     replacement_card_ids: list[int] = Field(
         default_factory=list

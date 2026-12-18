@@ -41,7 +41,6 @@ def _build_action_card_models(configs):
             effect_type=card.effect_type,
             category_key=card.category_key,
             max_copies=card.max_copies,
-            required=card.required,
             require_same_visibility=card.require_same_visibility,
             replacement_cards=[
                 ActionCardReplacementCard(
@@ -169,7 +168,6 @@ def duplicate_game(
                 effect_type=card.effect_type,
                 category_key=card.category_key,
                 max_copies=card.max_copies,
-                required=card.required,
                 require_same_visibility=card.require_same_visibility,
                 replacement_cards=[
                     ActionCardReplacementCard(

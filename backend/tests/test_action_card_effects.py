@@ -26,7 +26,6 @@ def create_action_card(
         effect_type=effect_type,
         category_key=category_key,
         max_copies=1,
-        required=False,
         require_same_visibility=require_same_visibility,
         replacement_cards=[
             ActionCardReplacementCard(

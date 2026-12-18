@@ -865,7 +865,6 @@ def test_assign_characters_creates_action_card_bank_and_reserve(
             description="Обмен выбранной категории.",
             effect_type="exchange_any_category",
             max_copies=2,
-            required=True,
         ),
         GameActionCard(
             game_id=game.id,
@@ -916,12 +915,12 @@ def test_assign_characters_creates_action_card_bank_and_reserve(
     assert len(assigned) == 3
     assert len(reserve) == 3
 
-    required_instance_assigned = any(
-        instance.definition.required
+    assigned_types = {
+        instance.definition.effect_type
         for instance in assigned
-    )
-
-    assert required_instance_assigned
+    }
+    
+    assert len(assigned_types) == 3
 
     player_state = get_state(client, "Анна")
     host_state = get_state(client, "Ведущий")
