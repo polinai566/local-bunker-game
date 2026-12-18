@@ -513,3 +513,14 @@ flex: 0 0 14px;
     flex-direction: column;
   }
 }
+
+.card-edit-form {
+  margin-top: 5px;
+}
+
+.card-edit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}

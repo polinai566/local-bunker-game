@@ -28,6 +28,7 @@ function App() {
   const [formData, setFormData] = useState(EMPTY_FORM)
   const [saving, setSaving] = useState(false)
   const [deletingId, setDeletingId] = useState(null)
+  const [updatingCardId, setUpdatingCardId] = useState(null)
 
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -244,6 +245,61 @@ function App() {
       setSaving(false)
     }
   }
+
+  async function handleUpdateCard(cardId, updatedData) {
+    setUpdatingCardId(cardId)
+    setError('')
+    setNotice('')
+
+    try {
+      const response = await fetch(
+        `/api/character-cards/${cardId}`,
+        {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify(updatedData),
+        },
+      )
+
+      if (response.status === 401) {
+        expireSession()
+        return false
+      }
+
+      if (!response.ok) {
+        throw new Error(
+          await getErrorMessage(
+            response,
+            'Не удалось обновить карточку.',
+          ),
+        )
+      }
+
+      const updatedCard = await response.json()
+
+      setCards((previous) =>
+        previous.map((card) =>
+          card.id === cardId ? updatedCard : card,
+        ),
+      )
+
+      setNotice(
+        `Карточка «${updatedCard.label}» успешно обновлена. ` +
+        'Существующие партии сохранены.',
+      )
+
+      return true
+    } catch (err) {
+      setError(err.message)
+      return false
+    } finally {
+      setUpdatingCardId(null)
+    }
+  }
+
 
 function handleExportCards() {
   downloadJsonFile(
@@ -503,6 +559,8 @@ async function handleImportCards(event) {
             onImportCards={handleImportCards}
             deletingId={deletingId}
             onDeleteCard={handleDeleteCard}
+            updatingCardId={updatingCardId}
+            onUpdateCard={handleUpdateCard}
           />
         ) : activeSection === 'actionCards' ? (
           <ActionCardTemplatesSection
