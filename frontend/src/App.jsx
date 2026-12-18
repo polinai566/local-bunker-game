@@ -6,6 +6,7 @@ import AdminLoginScreen from './components/admin/AdminLoginScreen.jsx'
 import CharacterCardsSection from './components/admin/CharacterCardsSection.jsx'
 import GamesSection from './components/admin/GamesSection.jsx'
 import ActionCardTemplatesSection from './components/admin/ActionCardTemplatesSection.jsx'
+import WorldCardTemplatesSection from './components/admin/WorldCardTemplatesSection.jsx'
 
 const TOKEN_KEY = 'adminToken'
 
@@ -492,6 +493,14 @@ async function handleImportCards(event) {
 
           <button
             type="button"
+            className={activeSection === 'worldCards' ? 'active' : ''}
+            onClick={() => setActiveSection('worldCards')}
+          >
+            События и помещения
+          </button>
+
+          <button
+            type="button"
             className={activeSection === 'games' ? 'active' : ''}
             onClick={() => setActiveSection('games')}
           >
@@ -523,7 +532,9 @@ async function handleImportCards(event) {
                   ? 'Библиотека карточек персонажей'
                   : activeSection === 'actionCards'
                     ? 'Библиотека карточек особого действия'
-                    : 'Управление играми'}
+                    : activeSection === 'worldCards'
+                      ? 'Библиотеки событий и помещений'
+                      : 'Управление играми'}
               </h1>
 
               <p className="muted">
@@ -531,7 +542,9 @@ async function handleImportCards(event) {
                   ? 'Создавайте и редактируйте карточки персонажей.'
                   : activeSection === 'actionCards'
                     ? 'Создавайте и редактируйте шаблоны особых действий.'
-                    : 'Создавайте игры, управляйте ими и копируйте настройки.'}
+                    : activeSection === 'worldCards'
+                      ? 'Создавайте и редактируйте карты событий и помещений.'
+                      : 'Создавайте игры, управляйте ими и копируйте настройки.'}
               </p>
           </div>
         </section>
@@ -564,6 +577,11 @@ async function handleImportCards(event) {
           />
         ) : activeSection === 'actionCards' ? (
           <ActionCardTemplatesSection
+            token={token}
+            onSessionExpired={expireSession}
+          />
+        ) : activeSection === 'worldCards' ? (
+          <WorldCardTemplatesSection
             token={token}
             onSessionExpired={expireSession}
           />

@@ -9,6 +9,137 @@ import {
 
 import EndingConditionEditor from './EndingConditionEditor.jsx'
 
+function WorldCardDeckEditor({
+  deckId,
+  title,
+  description,
+  templates,
+  selectedCards,
+  selectedTemplateId,
+  onSelectionChange,
+  onAdd,
+  onRemove,
+  loading,
+}) {
+  const selectedTemplateIds = new Set(
+    selectedCards
+      .map((card) => card.source_template_id)
+      .filter((id) => id !== null && id !== undefined),
+  )
+
+  const availableTemplates = templates.filter(
+    (template) => !selectedTemplateIds.has(template.id),
+  )
+
+  return (
+    <section className="game-world-deck">
+      <div className="game-section-label">
+        <div>
+          <h3>{title}</h3>
+          <p className="muted">{description}</p>
+        </div>
+
+        <span className="selection-count">
+          Выбрано: {selectedCards.length}
+        </span>
+      </div>
+
+      {loading ? (
+        <p className="empty-message">
+          Загрузка библиотеки...
+        </p>
+      ) : templates.length === 0 ? (
+        <p className="empty-message">
+          Библиотека пуста. Сначала добавьте шаблоны в разделе
+          «События и помещения».
+        </p>
+      ) : (
+        <div className="game-field action-template-picker">
+          <label htmlFor={`${deckId}-template-picker`}>
+            Добавить карту из библиотеки
+          </label>
+
+          <select
+            id={`${deckId}-template-picker`}
+            value={selectedTemplateId}
+            onChange={(event) =>
+              onSelectionChange(event.target.value)
+            }
+          >
+            <option value="">Выберите шаблон</option>
+
+            {availableTemplates.map((template) => (
+              <option key={template.id} value={template.id}>
+                {template.title} · ID: {template.id}
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            className="button button-secondary button-small"
+            onClick={onAdd}
+            disabled={
+              !selectedTemplateId ||
+              availableTemplates.length === 0
+            }
+          >
+            + Добавить карту
+          </button>
+
+          {availableTemplates.length === 0 && (
+            <p className="field-hint">
+              Все доступные шаблоны уже добавлены.
+            </p>
+          )}
+        </div>
+      )}
+
+      {selectedCards.length === 0 ? (
+        <p className="empty-message">
+          В этой колоде пока нет карт.
+        </p>
+      ) : (
+        <div className="game-world-card-list">
+          {selectedCards.map((card, index) => (
+            <article
+              className="game-world-card-item"
+              key={
+                card.source_template_id ??
+                `custom-${index}`
+              }
+            >
+              <div className="game-world-card-heading">
+                <div>
+                  <strong>{card.title}</strong>
+
+                  <p className="game-action-card-meta">
+                    {card.source_template_id
+                      ? `Шаблон ID: ${card.source_template_id}`
+                      : 'Карта из импортированной конфигурации'}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  className="text-button text-button-danger"
+                  onClick={() => onRemove(index)}
+                >
+                  Удалить из колоды
+                </button>
+              </div>
+
+              <p className="game-action-card-description">
+                {card.description}
+              </p>
+            </article>
+          ))}
+        </div>
+      )}
+    </section>
+  )
+}
+
 const EMPTY_GAME_FORM = {
   code: '',
   apocalypse_text: '',
@@ -51,6 +182,16 @@ function GamesSection({ token, cards, onSessionExpired }) {
   const [actionCardTemplatesLoading, setActionCardTemplatesLoading] = useState(true)
   const [templateToAdd, setTemplateToAdd] = useState('')
   const [editingGameId, setEditingGameId] = useState(null)
+
+  const [eventCardTemplates, setEventCardTemplates] = useState([])
+  const [roomCardTemplates, setRoomCardTemplates] = useState([])
+  const [worldCardTemplatesLoading, setWorldCardTemplatesLoading] = useState(true)
+
+  const [eventCards, setEventCards] = useState([])
+  const [roomCards, setRoomCards] = useState([])
+
+  const [eventTemplateToAdd, setEventTemplateToAdd] = useState('')
+  const [roomTemplateToAdd, setRoomTemplateToAdd] = useState('')
 
   useEffect(() => {
     let cancelled = false
@@ -136,6 +277,77 @@ function GamesSection({ token, cards, onSessionExpired }) {
     }
 
     loadActionCardTemplates()
+
+    return () => {
+      cancelled = true
+    }
+  }, [token, onSessionExpired])
+
+  useEffect(() => {
+    let cancelled = false
+
+    async function loadWorldCardTemplates() {
+      setWorldCardTemplatesLoading(true)
+
+      try {
+        const [eventResponse, roomResponse] = await Promise.all([
+          fetch('/api/event-card-templates', {
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+          }),
+          fetch('/api/room-card-templates', {
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+          }),
+        ])
+
+        if (
+          eventResponse.status === 401 ||
+          roomResponse.status === 401
+        ) {
+          if (!cancelled) onSessionExpired()
+          return
+        }
+
+        if (!eventResponse.ok) {
+          throw new Error(
+            await getErrorMessage(
+              eventResponse,
+              'Не удалось загрузить шаблоны событий.',
+            ),
+          )
+        }
+
+        if (!roomResponse.ok) {
+          throw new Error(
+            await getErrorMessage(
+              roomResponse,
+              'Не удалось загрузить шаблоны помещений.',
+            ),
+          )
+        }
+
+        const [events, rooms] = await Promise.all([
+          eventResponse.json(),
+          roomResponse.json(),
+        ])
+
+        if (!cancelled) {
+          setEventCardTemplates(events)
+          setRoomCardTemplates(rooms)
+        }
+      } catch (err) {
+        if (!cancelled) setError(err.message)
+      } finally {
+        if (!cancelled) {
+          setWorldCardTemplatesLoading(false)
+        }
+      }
+    }
+
+    loadWorldCardTemplates()
 
     return () => {
       cancelled = true
@@ -242,6 +454,76 @@ function GamesSection({ token, cards, onSessionExpired }) {
     setError('')
   }
 
+  function addEventCardFromTemplate() {
+    const template = eventCardTemplates.find(
+      (item) => item.id === Number(eventTemplateToAdd),
+    )
+
+    if (!template) return
+
+    if (
+      eventCards.some(
+        (card) => card.source_template_id === template.id,
+      )
+    ) {
+      setError('Это событие уже добавлено в колоду.')
+      return
+    }
+
+    setEventCards((previous) => [
+      ...previous,
+      {
+        source_template_id: template.id,
+        title: template.title,
+        description: template.description,
+      },
+    ])
+
+    setEventTemplateToAdd('')
+    setError('')
+  }
+
+  function addRoomCardFromTemplate() {
+    const template = roomCardTemplates.find(
+      (item) => item.id === Number(roomTemplateToAdd),
+    )
+
+    if (!template) return
+
+    if (
+      roomCards.some(
+        (card) => card.source_template_id === template.id,
+      )
+    ) {
+      setError('Это помещение уже добавлено в колоду.')
+      return
+    }
+
+    setRoomCards((previous) => [
+      ...previous,
+      {
+        source_template_id: template.id,
+        title: template.title,
+        description: template.description,
+      },
+    ])
+
+    setRoomTemplateToAdd('')
+    setError('')
+  }
+
+  function removeEventCard(index) {
+    setEventCards((previous) =>
+      previous.filter((_, i) => i !== index),
+    )
+  }
+
+  function removeRoomCard(index) {
+    setRoomCards((previous) =>
+      previous.filter((_, i) => i !== index),
+    )
+  }
+
   function updateActionCard(index, updates) {
     setActionCards((previous) =>
       previous.map((card, i) =>
@@ -331,6 +613,10 @@ function GamesSection({ token, cards, onSessionExpired }) {
     resetGameForm()
     setError('')
     setNotice('')
+    setEventCards([])
+    setRoomCards([])
+    setEventTemplateToAdd('')
+    setRoomTemplateToAdd('')
   }
 
   function startEditingGame(game) {
@@ -375,6 +661,25 @@ function GamesSection({ token, cards, onSessionExpired }) {
         ],
       })),
     )
+
+    setEventCards(
+      (game.event_cards || []).map((card) => ({
+        source_template_id: card.source_template_id ?? null,
+        title: card.title,
+        description: card.description,
+      })),
+    )
+
+    setRoomCards(
+      (game.room_cards || []).map((card) => ({
+        source_template_id: card.source_template_id ?? null,
+        title: card.title,
+        description: card.description,
+      })),
+    )
+
+    setEventTemplateToAdd('')
+    setRoomTemplateToAdd('')
 
     setTemplateToAdd('')
     setError('')
@@ -498,6 +803,8 @@ function GamesSection({ token, cards, onSessionExpired }) {
           require_same_visibility: card.require_same_visibility,
           replacement_card_ids: [...card.replacement_card_ids],
         })),
+        event_cards: importedGame.event_cards || [],
+        room_cards: importedGame.room_cards || [],
       }
 
     const isEditing = editingGameId !== null
@@ -661,7 +968,7 @@ function GamesSection({ token, cards, onSessionExpired }) {
   function handleExportGame(game) {
     const exportData = {
       format: 'local-bunker-game.game',
-      version: 2,
+      version: 3,
       game: {
         source_code: game.code,
         apocalypse_text: game.apocalypse_text,
@@ -688,6 +995,17 @@ function GamesSection({ token, cards, onSessionExpired }) {
           max_copies: card.max_copies,
           require_same_visibility: card.require_same_visibility,
           replacement_card_ids: [...(card.replacement_card_ids || [])],
+        })),
+        event_cards: (game.event_cards || []).map((card) => ({
+          source_template_id: card.source_template_id ?? null,
+          title: card.title,
+          description: card.description,
+        })),
+
+        room_cards: (game.room_cards || []).map((card) => ({
+          source_template_id: card.source_template_id ?? null,
+          title: card.title,
+          description: card.description,
         })),
       },
     }
@@ -721,7 +1039,7 @@ function GamesSection({ token, cards, onSessionExpired }) {
 
       if (
         importData?.format !== 'local-bunker-game.game' ||
-        ![1, 2].includes(importData?.version) ||
+        ![1, 2, 3].includes(importData?.version) ||
         !importData.game ||
         typeof importData.game !== 'object' ||
         Array.isArray(importData.game)
@@ -736,6 +1054,20 @@ function GamesSection({ token, cards, onSessionExpired }) {
         !Array.isArray(importedGame.action_cards)
       ) {
         throw new Error('Некорректная колода ActionCards в JSON.')
+      }
+
+      if (
+        importedGame.event_cards !== undefined &&
+        !Array.isArray(importedGame.event_cards)
+      ) {
+        throw new Error('Некорректная колода событий в JSON.')
+      }
+
+      if (
+        importedGame.room_cards !== undefined &&
+        !Array.isArray(importedGame.room_cards)
+      ) {
+        throw new Error('Некорректная колода помещений в JSON.')
       }
 
       if (
@@ -776,6 +1108,17 @@ function GamesSection({ token, cards, onSessionExpired }) {
         character_card_ids: importedGame.character_card_ids,
         endings: importedGame.endings,
         action_cards: importedGame.action_cards || [],
+        event_cards: eventCards.map((card) => ({
+          source_template_id: card.source_template_id,
+          title: card.title,
+          description: card.description,
+        })),
+
+        room_cards: roomCards.map((card) => ({
+          source_template_id: card.source_template_id,
+          title: card.title,
+          description: card.description,
+        })),
       }
 
       const createdGame = await apiRequest('/api/games', {
@@ -1296,6 +1639,34 @@ function GamesSection({ token, cards, onSessionExpired }) {
             )}
           </div>
 
+          <div className="game-world-decks">
+            <WorldCardDeckEditor
+              deckId="event-cards"
+              title="Колода событий"
+              description="События и обстоятельства, которые могут открываться по ходу партии."
+              templates={eventCardTemplates}
+              selectedCards={eventCards}
+              selectedTemplateId={eventTemplateToAdd}
+              onSelectionChange={setEventTemplateToAdd}
+              onAdd={addEventCardFromTemplate}
+              onRemove={removeEventCard}
+              loading={worldCardTemplatesLoading}
+            />
+
+            <WorldCardDeckEditor
+              deckId="room-cards"
+              title="Колода помещений"
+              description="Помещения бункера, которые могут быть обнаружены во время игры."
+              templates={roomCardTemplates}
+              selectedCards={roomCards}
+              selectedTemplateId={roomTemplateToAdd}
+              onSelectionChange={setRoomTemplateToAdd}
+              onAdd={addRoomCardFromTemplate}
+              onRemove={removeRoomCard}
+              loading={worldCardTemplatesLoading}
+            />
+          </div>
+
           <button
             type="submit"
             className="button button-primary button-full"
@@ -1305,8 +1676,13 @@ function GamesSection({ token, cards, onSessionExpired }) {
               gameForm.character_card_ids.length === 0
             }
           >
-            {saving ? 'Создание...' : 'Создать игру'}
+            {saving
+              ? 'Сохранение...'
+              : editingGameId !== null
+                ? 'Сохранить изменения'
+                : 'Создать игру'}
           </button>
+
           {editingGameId !== null && (
             <button
               type="button"
@@ -1378,6 +1754,8 @@ function GamesSection({ token, cards, onSessionExpired }) {
                     Фаза: {PHASE_LABELS[game.current_phase] || game.current_phase}
                   </span>
                   <span>Концовок: {game.endings.length}</span>
+                  <span>Событий: {(game.event_cards || []).length}</span>
+                  <span>Помещений: {(game.room_cards || []).length}</span>
                 </div>
 
                 <details className="game-details">
@@ -1393,6 +1771,36 @@ function GamesSection({ token, cards, onSessionExpired }) {
                         .map(getCardLabel)
                         .join(', ')}
                     </p>
+
+                    <strong>Колода событий</strong>
+                    {(game.event_cards || []).length === 0 ? (
+                      <p>Не настроена</p>
+                    ) : (
+                      game.event_cards.map((card, index) => (
+                        <div
+                          className="game-ending-preview"
+                          key={card.id ?? index}
+                        >
+                          <p>{card.title}</p>
+                          <span>{card.description}</span>
+                        </div>
+                      ))
+                    )}
+
+                    <strong>Колода помещений</strong>
+                    {(game.room_cards || []).length === 0 ? (
+                      <p>Не настроена</p>
+                    ) : (
+                      game.room_cards.map((card, index) => (
+                        <div
+                          className="game-ending-preview"
+                          key={card.id ?? index}
+                        >
+                          <p>{card.title}</p>
+                          <span>{card.description}</span>
+                        </div>
+                      ))
+                    )}
 
                     <strong>Порог завершения</strong>
                     <p>{game.end_threshold}</p>

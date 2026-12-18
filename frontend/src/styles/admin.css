@@ -914,3 +914,120 @@ flex: 0 0 14px;
     align-items: flex-start;
   }
 }
+
+/* EVENT AND ROOM CARD LIBRARIES */
+
+.world-library-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.world-library-tabs button {
+  padding: 9px 13px;
+  color: #64716a;
+  background: #f5f7f5;
+  border: 1px solid #e3e8e3;
+  border-radius: 7px;
+  font-size: 12px;
+}
+
+.world-library-tabs button:hover,
+.world-library-tabs button.active {
+  color: #30483e;
+  background: #edf2ee;
+  border-color: #cbd8ce;
+  font-weight: 600;
+}
+
+/* WORLD CARD DECKS IN GAME EDITOR */
+
+.game-world-decks {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding-top: 18px;
+  border-top: 1px solid #edf0ec;
+}
+
+.game-world-deck {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.game-world-deck > .game-section-label {
+  align-items: flex-start;
+  margin-bottom: 0;
+}
+
+.game-world-deck h3 {
+  margin-bottom: 6px;
+  font-size: 15px;
+}
+
+.game-world-card-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.game-world-card-item {
+  min-width: 0;
+  padding: 14px;
+  background: #f8f9f7;
+  border: 1px solid #e2e7e2;
+  border-radius: 9px;
+}
+
+.game-world-card-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.game-world-card-heading > div {
+  min-width: 0;
+}
+
+.game-world-card-heading strong {
+  display: block;
+  color: #35423b;
+  overflow-wrap: anywhere;
+}
+
+.game-world-card-heading .text-button {
+  flex: 0 0 auto;
+}
+
+.game-world-card-item .game-action-card-description {
+  margin-bottom: 0;
+}
+
+@media (max-width: 560px) {
+  .game-world-card-heading {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .game-world-card-heading .text-button {
+    align-self: flex-start;
+  }
+}
+
+/* ADMIN NAV WITH ADDITIONAL LIBRARY */
+
+.admin-nav {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 520px) {
+  .admin-nav {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+}
