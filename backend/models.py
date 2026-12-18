@@ -70,6 +70,48 @@ class ActionCardTemplate(Base):
     )
 
 
+class EventCardTemplate(Base):
+    """
+    Шаблон карты события для повторного использования
+    в разных игровых сценариях.
+    """
+
+    __tablename__ = "event_card_templates"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+    title: Mapped[str] = mapped_column(
+        String(120),
+        nullable=False,
+    )
+
+    description: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+    )
+
+
+class RoomCardTemplate(Base):
+    """
+    Шаблон карты помещения для повторного использования
+    в разных игровых сценариях.
+    """
+
+    __tablename__ = "room_card_templates"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+    title: Mapped[str] = mapped_column(
+        String(120),
+        nullable=False,
+    )
+
+    description: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+    )
+
+
 class Game(Base):
     __tablename__ = "games"
 

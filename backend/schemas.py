@@ -371,6 +371,67 @@ class ActionCardTemplatesImport(BaseModel):
         return self
 
 
+class WorldCardTemplateCreate(BaseModel):
+    title: CardLabel
+    description: CardText
+
+
+class WorldCardTemplateRead(WorldCardTemplateCreate):
+    id: int
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class WorldCardTemplateImport(WorldCardTemplateCreate):
+    id: PositiveInt
+
+
+class EventCardTemplatesImport(BaseModel):
+    format: Literal[
+        "local-bunker-game.event-card-templates"
+    ]
+
+    version: Literal[1]
+
+    cards: list[WorldCardTemplateImport] = Field(
+        default_factory=list
+    )
+
+    @model_validator(mode="after")
+    def validate_unique_ids(self):
+        ids = [card.id for card in self.cards]
+
+        if len(ids) != len(set(ids)):
+            raise ValueError(
+                "В файле есть повторяющиеся ID карт событий"
+            )
+
+        return self
+
+
+class RoomCardTemplatesImport(BaseModel):
+    format: Literal[
+        "local-bunker-game.room-card-templates"
+    ]
+
+    version: Literal[1]
+
+    cards: list[WorldCardTemplateImport] = Field(
+        default_factory=list
+    )
+
+    @model_validator(mode="after")
+    def validate_unique_ids(self):
+        ids = [card.id for card in self.cards]
+
+        if len(ids) != len(set(ids)):
+            raise ValueError(
+                "В файле есть повторяющиеся ID карт помещений"
+            )
+
+        return self
+
+
 class GameActionCardCreate(BaseModel):
     title: CardLabel
     description: CardText
