@@ -5,6 +5,7 @@ import { getErrorMessage } from './utils/getErrorMessage.js'
 import AdminLoginScreen from './components/admin/AdminLoginScreen.jsx'
 import CharacterCardsSection from './components/admin/CharacterCardsSection.jsx'
 import GamesSection from './components/admin/GamesSection.jsx'
+import ActionCardTemplatesSection from './components/admin/ActionCardTemplatesSection.jsx'
 
 const TOKEN_KEY = 'adminToken'
 
@@ -422,7 +423,15 @@ async function handleImportCards(event) {
             className={activeSection === 'cards' ? 'active' : ''}
             onClick={() => setActiveSection('cards')}
           >
-            Карточки
+            Карточки персонажей
+          </button>
+
+          <button
+            type="button"
+            className={activeSection === 'actionCards' ? 'active' : ''}
+            onClick={() => setActiveSection('actionCards')}
+          >
+            Карточки особого действия
           </button>
 
           <button
@@ -453,16 +462,21 @@ async function handleImportCards(event) {
         <section className="page-heading">
           <div>
             <p className="eyebrow">ПАНЕЛЬ УПРАВЛЕНИЯ</p>
-            <h1>
-              {activeSection === 'cards'
-                ? 'Библиотека карточек'
-                : 'Управление играми'}
-            </h1>
-            <p className="muted">
-              {activeSection === 'cards'
-                ? 'Создавайте и управляйте большими карточками персонажей.'
-                : 'Создавайте игры, управляйте ими и копируйте настройки.'}
-            </p>
+              <h1>
+                {activeSection === 'cards'
+                  ? 'Библиотека карточек персонажей'
+                  : activeSection === 'actionCards'
+                    ? 'Библиотека карточек особого действия'
+                    : 'Управление играми'}
+              </h1>
+
+              <p className="muted">
+                {activeSection === 'cards'
+                  ? 'Создавайте и редактируйте карточки персонажей.'
+                  : activeSection === 'actionCards'
+                    ? 'Создавайте и редактируйте шаблоны особых действий.'
+                    : 'Создавайте игры, управляйте ими и копируйте настройки.'}
+              </p>
           </div>
         </section>
 
@@ -489,6 +503,11 @@ async function handleImportCards(event) {
             onImportCards={handleImportCards}
             deletingId={deletingId}
             onDeleteCard={handleDeleteCard}
+          />
+        ) : activeSection === 'actionCards' ? (
+          <ActionCardTemplatesSection
+            token={token}
+            onSessionExpired={expireSession}
           />
         ) : (
           <GamesSection
