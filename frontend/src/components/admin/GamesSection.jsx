@@ -7,6 +7,8 @@ import {
   ACTION_CARD_TYPE_OPTIONS,
 } from '../../constants/actionCardFields.js'
 
+import EndingConditionEditor from './EndingConditionEditor.jsx'
+
 const EMPTY_GAME_FORM = {
   code: '',
   apocalypse_text: '',
@@ -1038,6 +1040,13 @@ function GamesSection({ token, cards, onSessionExpired }) {
                       ))}
                     </div>
                   </div>
+
+                  <EndingConditionEditor
+                    condition={ending.condition || null}
+                    onChange={(condition) =>
+                      updateEnding(index, 'condition', condition)
+                    }
+                  />
                 </div>
               )
             })}
