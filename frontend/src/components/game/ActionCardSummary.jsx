@@ -38,6 +38,7 @@ function ActionCardItem({
   players,
   currentPlayerId,
   currentPhase,
+  currentRound,
   onActivate,
 }) {
   const [targetId, setTargetId] = useState('')
@@ -58,6 +59,7 @@ function ActionCardItem({
   )
 
   const canUseInPhase =
+    currentRound >= 2 &&
     ['character_intro', 'reveal', 'voting'].includes(currentPhase) &&
     (
       card.effect_type !== 'protect_from_vote' ||
@@ -102,7 +104,7 @@ function ActionCardItem({
   }
 
   return (
-    <article className="character-card">
+    <article className="action-card-item">
       <div className="ending-heading">
         <strong>{card.title}</strong>
 
@@ -191,9 +193,11 @@ function ActionCardItem({
 
       {!card.is_used && !canUseInPhase && (
         <p className="field-hint">
-          {card.effect_type === 'protect_from_vote'
-            ? 'Эту карту можно использовать только до начала голосования.'
-            : 'Карта пока недоступна на этой фазе игры.'}
+          {currentRound < 2
+            ? 'Карты особого действия станут доступны после завершения первого раунда.'
+            : card.effect_type === 'protect_from_vote'
+              ? 'Эту карту можно использовать только до начала голосования.'
+              : 'Карта пока недоступна на этой фазе игры.'}
         </p>
       )}
     </article>
@@ -208,12 +212,13 @@ export default function ActionCardSummary({
   currentPlayerId,
   currentPhase,
   onActivate,
+  currentRound = 0,
 }) {
   if (isHost) {
     if (reserveCount <= 0) return null
 
     return (
-      <section className="panel">
+      <section className="action-card-summary">
         <h2>Резерв ActionCards</h2>
         <p>
           В банке осталось неразданных экземпляров: {reserveCount}.
@@ -225,8 +230,8 @@ export default function ActionCardSummary({
   if (cards.length === 0) return null
 
   return (
-    <section className="panel">
-      <h2>Ваши карты особого действия</h2>
+    <section className="action-card-summary">
+      <h2>Карта особого действия</h2>
 
       <div className="card-list">
         {cards.map((card) => (
@@ -237,6 +242,7 @@ export default function ActionCardSummary({
             currentPlayerId={currentPlayerId}
             currentPhase={currentPhase}
             onActivate={onActivate}
+            currentRound={currentRound}
           />
         ))}
       </div>

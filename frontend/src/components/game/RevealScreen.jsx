@@ -5,6 +5,7 @@ import {
   CharacterCardFields,
   ConnectionWarning,
   ActionError,
+  CharacterCardDetails
 } from './GameShared.jsx'
 
 import { CHARACTER_FIELDS } from '../../constants/characterFields.js'
@@ -21,6 +22,7 @@ export default function RevealScreen({
   startingVoting,
   onRevealCategory,
   onStartVoting,
+  actionCardSummary,
 }) {
   return (
     <GamePanel>
@@ -149,16 +151,15 @@ export default function RevealScreen({
             <h2>Ваш персонаж</h2>
 
             {lobby.character_card ? (
-              <>
-                <h3>{lobby.character_card.label}</h3>
-                <CharacterCardFields card={lobby.character_card} />
-              </>
+              <CharacterCardDetails card={lobby.character_card} />
             ) : (
               <p className="muted">
                 Карточка персонажа недоступна.
               </p>
             )}
           </section>
+
+          {actionCardSummary}
 
           <section>
             <h2>Выберите характеристику для раскрытия</h2>

@@ -64,11 +64,72 @@ def activate(client, owner, instance, **payload):
     )
 
 
-def test_any_exchange_swaps_category_values(
+def test_action_cards_are_locked_until_round_two(
     client, db_session, make_game
 ):
     game, host, players = make_game(
         phase="character_intro",
+        round_number=0,
+    )
+
+    owner, target = players[:2]
+
+    instance = create_action_card(
+        db_session,
+        game,
+        owner,
+        "exchange_any_category",
+    )
+
+    payload = {
+        "target_player_id": target.id,
+        "category_key": "profession",
+    }
+
+    # Карты нельзя использовать до завершения первого раунда.
+    first_round_phases = [
+        ("character_intro", 0),
+        ("reveal", 1),
+        ("voting", 1),
+    ]
+
+    for phase, round_number in first_round_phases:
+        game.current_phase = phase
+        game.current_round = round_number
+        db_session.commit()
+
+        response = activate(
+            client,
+            owner,
+            instance,
+            **payload,
+        )
+
+        assert response.status_code == 409
+        assert instance.is_used is False
+
+    # После завершения первого раунда использование разрешено.
+    game.current_phase = "reveal"
+    game.current_round = 2
+    db_session.commit()
+
+    response = activate(
+        client,
+        owner,
+        instance,
+        **payload,
+    )
+
+    assert response.status_code == 204
+    assert instance.is_used is True
+
+
+def test_any_exchange_swaps_category_values(
+    client, db_session, make_game
+):
+    game, host, players = make_game(
+        phase="reveal",
+        round_number=2,
     )
 
     owner, target = players[:2]
@@ -112,7 +173,7 @@ def test_any_exchange_cannot_exchange_biology(
     client, db_session, make_game
 ):
     game, host, players = make_game(
-        phase="character_intro",
+        phase="reveal", round_number=2
     )
 
     instance = create_action_card(
@@ -138,7 +199,7 @@ def test_any_exchange_requires_same_visibility(
     client, db_session, make_game
 ):
     game, host, players = make_game(
-        phase="character_intro",
+        phase="reveal", round_number=2
     )
 
     owner, target = players[:2]
@@ -171,7 +232,7 @@ def test_fixed_exchange_can_require_same_visibility(
     client, db_session, make_game
 ):
     game, host, players = make_game(
-        phase="character_intro",
+        phase="reveal", round_number=2
     )
 
     owner, target = players[:2]
@@ -206,7 +267,7 @@ def test_protection_blocks_votes_against_owner(
 ):
     game, host, players = make_game(
         phase="reveal",
-        round_number=1,
+        round_number=2,
     )
 
     owner, voter = players[:2]
@@ -241,7 +302,7 @@ def test_protection_blocks_votes_against_owner(
     assert response.status_code == 409
 
 
-def test_protection_can_be_activated_during_character_intro(
+def test_protection_cannot_be_activated_during_character_intro(
     client, db_session, make_game
 ):
     game, host, players = make_game(
@@ -249,7 +310,7 @@ def test_protection_can_be_activated_during_character_intro(
         round_number=0,
     )
 
-    owner, voter = players[:2]
+    owner = players[0]
 
     instance = create_action_card(
         db_session,
@@ -264,7 +325,8 @@ def test_protection_can_be_activated_during_character_intro(
         instance,
     )
 
-    assert response.status_code == 204
+    assert response.status_code == 409
+    assert instance.is_used is False
 
     effect = db_session.scalar(
         select(ActionCardEffect).where(
@@ -272,26 +334,8 @@ def test_protection_can_be_activated_during_character_intro(
         )
     )
 
-    assert effect is not None
-    assert effect.start_round == 1
-    assert effect.target_player_id == owner.id
-    assert effect.is_active is True
-
-    # Переходим к первому голосованию.
-    game.current_phase = "voting"
-    game.current_round = 1
-    db_session.commit()
-
-    vote_response = client.post(
-        "/api/games/vote",
-        json={
-            "code": "TEST01",
-            "name": voter.name,
-            "target_player_id": owner.id,
-        },
-    )
-
-    assert vote_response.status_code == 409
+    # Эффект не должен создаваться до второго раунда.
+    assert effect is None
 
 
 def test_protection_cannot_be_activated_after_voting_starts(
@@ -299,6 +343,7 @@ def test_protection_cannot_be_activated_after_voting_starts(
 ):
     game, host, players = make_game(
         phase="voting",
+        round_number=2
     )
 
     instance = create_action_card(
@@ -322,7 +367,7 @@ def test_block_vote_against_owner_only_blocks_selected_target(
     client, db_session, make_game
 ):
     game, host, players = make_game(
-        phase="character_intro",
+        phase="reveal", round_number=2
     )
 
     owner, blocked_player, another_player = players
@@ -374,7 +419,7 @@ def test_forced_reveal_must_be_used_in_next_round(
 ):
     game, host, players = make_game(
         phase="reveal",
-        round_number=1,
+        round_number=2,
     )
 
     owner, target = players[:2]
@@ -402,10 +447,10 @@ def test_forced_reveal_must_be_used_in_next_round(
         )
     )
 
-    assert effect.due_round == 2
+    assert effect.due_round == 3
 
     # Переходим к следующему раунду.
-    game.current_round = 2
+    game.current_round = 3
     db_session.commit()
 
     wrong_category = client.post(
@@ -434,7 +479,7 @@ def test_forced_reveal_must_be_used_in_next_round(
     assert effect.is_active is False
 
 
-def test_forced_reveal_during_character_intro_applies_in_first_round(
+def test_forced_reveal_cannot_be_activated_during_character_intro(
     client, db_session, make_game
 ):
     game, host, players = make_game(
@@ -459,7 +504,8 @@ def test_forced_reveal_during_character_intro_applies_in_first_round(
         target_player_id=target.id,
     )
 
-    assert response.status_code == 204
+    assert response.status_code == 409
+    assert instance.is_used is False
 
     effect = db_session.scalar(
         select(ActionCardEffect).where(
@@ -467,38 +513,8 @@ def test_forced_reveal_during_character_intro_applies_in_first_round(
         )
     )
 
-    assert effect is not None
-    assert effect.due_round == 1
-
-    # Начинается первый раунд.
-    game.current_phase = "reveal"
-    game.current_round = 1
-    db_session.commit()
-
-    wrong_category = client.post(
-        "/api/games/reveal-category",
-        json={
-            "code": "TEST01",
-            "name": target.name,
-            "category_key": "baggage",
-        },
-    )
-
-    assert wrong_category.status_code == 409
-
-    required_category = client.post(
-        "/api/games/reveal-category",
-        json={
-            "code": "TEST01",
-            "name": target.name,
-            "category_key": "profession",
-        },
-    )
-
-    assert required_category.status_code == 204
-
-    assert effect.is_resolved is True
-    assert effect.is_active is False
+    # Эффект не должен создаваться до второго раунда.
+    assert effect is None
 
 
 def test_same_player_cannot_be_targeted_by_forced_reveal_twice(
@@ -506,7 +522,7 @@ def test_same_player_cannot_be_targeted_by_forced_reveal_twice(
 ):
     game, host, players = make_game(
         phase="reveal",
-        round_number=1,
+        round_number=2,
     )
 
     first_instance = create_action_card(
@@ -549,7 +565,7 @@ def test_replace_category_uses_extra_character_card(
     client, db_session, make_game
 ):
     game, host, players = make_game(
-        phase="character_intro",
+        phase="reveal", round_number=2
     )
 
     owner = players[0]

@@ -1024,6 +1024,24 @@ function HomePage() {
     }
   }
 
+  const actionCardSummary =
+    lobby &&
+    !lobby.world_card_proposal &&
+    (lobby.current_player_is_host || !currentPlayerIsEliminated)
+      ? (
+        <ActionCardSummary
+          cards={lobby.current_player_action_cards || []}
+          isHost={lobby.current_player_is_host}
+          reserveCount={lobby.action_card_reserve_count || 0}
+          players={lobby.players}
+          currentPlayerId={currentPlayerData?.id}
+          currentPhase={lobby.current_phase}
+          currentRound={lobby.current_round ?? 0}
+          onActivate={handleActivateActionCard}
+        />
+      )
+      : null
+
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -1037,17 +1055,7 @@ function HomePage() {
         </a>
       </header>
 
-      {lobby && !lobby.world_card_proposal && (
-        <ActionCardSummary
-          cards={lobby.current_player_action_cards || []}
-          isHost={lobby.current_player_is_host}
-          reserveCount={lobby.action_card_reserve_count || 0}
-          players={lobby.players}
-          currentPlayerId={currentPlayerData?.id}
-          currentPhase={lobby.current_phase}
-          onActivate={handleActivateActionCard}
-        />
-      )}
+
 
       {restoringSession ? (
         <SessionRestoringScreen />
@@ -1088,6 +1096,7 @@ function HomePage() {
           gameActionError={gameActionError}
           startingReveal={startingReveal}
           onStartReveal={handleStartReveal}
+          actionCardSummary={actionCardSummary}
         />
       ) : lobby?.current_phase === 'reveal' ? (
         <RevealScreen
@@ -1101,6 +1110,7 @@ function HomePage() {
           startingVoting={startingVoting}
           onRevealCategory={handleRevealCategory}
           onStartVoting={handleStartVoting}
+          actionCardSummary={actionCardSummary}
         />
       ) : lobby?.current_phase === 'voting' ? (
         <VotingScreen
@@ -1125,6 +1135,7 @@ function HomePage() {
           submittingVote={submittingVote}
           onCastVote={handleCastVote}
           onResolveVoting={handleResolveVoting}
+          actionCardSummary={actionCardSummary}
         />
       ) : lobby?.current_phase === 'finished' || lobby?.status === 'finished' ? (
         <FinishedScreen

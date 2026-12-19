@@ -177,7 +177,17 @@ def activate_action_card(
                 409,
                 "Сейчас нельзя использовать ActionCards",
             )
-
+        
+        # ActionCards становятся доступны только со второго раунда.
+        if game.current_round < 2:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "Карты особого действия можно использовать "
+                    "только после завершения первого раунда"
+                ),
+            )
+        
         players = db.scalars(
             select(Player)
             .where(Player.game_id == game.id)

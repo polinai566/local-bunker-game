@@ -40,6 +40,22 @@ export function CharacterCardFields({ card }) {
   )
 }
 
+export function CharacterCardDetails({ card }) {
+  if (!card) return null
+
+  return (
+    <details className="game-details">
+      <summary>
+        Карточка персонажа — {card.label}
+      </summary>
+
+      <div className="game-description">
+        <CharacterCardFields card={card} />
+      </div>
+    </details>
+  )
+}
+
 export function ApocalypseDetails({ text }) {
   if (!text) return null
 

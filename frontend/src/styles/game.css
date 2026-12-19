@@ -425,3 +425,91 @@ margin-top: 12px;
     padding: 12px;
   }
 }
+
+/* ACTION CARDS INSIDE GAME PANEL */
+
+.action-card-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding-top: 18px;
+  border-top: 1px solid #edf0ec;
+}
+
+.action-card-summary h2 {
+  margin-bottom: 0;
+}
+
+.action-card-summary > p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.action-card-summary .card-list {
+  gap: 10px;
+}
+
+.action-card-item {
+  min-width: 0;
+  padding: 14px;
+  background: #fff;
+  border: 1px solid #e7eae6;
+  border-radius: 8px;
+}
+
+.action-card-item > p {
+  margin: 0 0 9px;
+  color: #536159;
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.action-card-item .ending-heading {
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.action-card-item .game-field {
+  min-width: 0;
+  margin-top: 12px;
+}
+
+.action-card-item .game-field label {
+  display: block;
+  margin-bottom: 7px;
+  color: #4a5550;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.action-card-item .game-field select {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 9px 11px;
+  color: #29332e;
+  background: #fff;
+  border: 1px solid #dfe4df;
+  border-radius: 7px;
+  font: inherit;
+  font-size: 13px;
+}
+
+.action-card-item .button-full {
+  margin-top: 12px;
+}
+
+@media (max-width: 520px) {
+  .action-card-summary {
+    gap: 10px;
+    padding-top: 15px;
+  }
+
+  .action-card-item {
+    padding: 12px;
+  }
+}

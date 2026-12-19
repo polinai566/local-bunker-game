@@ -92,8 +92,7 @@ export default function VotingScreen({
       ) : lobby.character_card ? (
         <section>
           <h2>Ваш персонаж</h2>
-          <h3>{lobby.character_card.label}</h3>
-          <CharacterCardFields card={lobby.character_card} />
+          <CharacterCardDetails card={lobby.character_card} />
         </section>
       ) : null}
 
