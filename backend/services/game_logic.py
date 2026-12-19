@@ -251,7 +251,8 @@ def _build_ending_text(
     survivors = [
         player
         for player in players
-        if not player.is_eliminated
+        if not getattr(player, "is_host", False)
+        and not player.is_eliminated
     ]
 
     survivor_card_ids = {
