@@ -321,6 +321,10 @@ class GameEnding(BaseModel):
                 "и отсутствовать"
             )
 
+        # Проверяем дерево условий до сохранения игры.
+        if self.condition is not None:
+            validate_ending_condition(self.condition)
+
         return self
 
 

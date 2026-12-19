@@ -516,3 +516,26 @@ def test_game_schema_rejects_default_before_logical_endings():
 
     with pytest.raises(ValidationError):
         GameCreate.model_validate(payload)
+
+def test_game_schema_rejects_malformed_ending_condition():
+    payload = {
+        "code": "TEST01",
+        "apocalypse_text": "Тестовый апокалипсис",
+        "num_players": 3,
+        "end_threshold": 1,
+        "character_card_ids": [1, 2, 3],
+        "endings": [
+            {
+                "text": "Некорректная концовка",
+                "condition": {
+                    "op": "unknown",
+                },
+            },
+            {
+                "text": "Дефолтная концовка",
+            },
+        ],
+    }
+
+    with pytest.raises(ValidationError):
+        GameCreate.model_validate(payload)

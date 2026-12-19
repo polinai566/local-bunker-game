@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from auth import require_admin
 from database import get_db
 from models import (
+    ActionLog,
     ActionCardReplacementCard,
     CharacterCard,
     Game,
@@ -15,9 +16,11 @@ from models import (
     GameEventCard,
     GameRoomCard,
     Player,
+    WorldCardProposal,
     utc_now,
 )
 from schemas import GameCreate, GameDuplicateRequest, GameRead
+from services.game_logic import _build_ending_text
 
 router = APIRouter()
 
@@ -413,6 +416,58 @@ def finish_game(
             status_code=status.HTTP_409_CONFLICT,
             detail="Игра уже завершена",
         )
+
+    # При принудительном завершении активной партии обязательно рассчитываем итоговую концовку.
+    if game.status == "active":
+        players = db.scalars(
+            select(Player)
+            .where(Player.game_id == game.id)
+            .order_by(Player.id)
+        ).all()
+
+        game.ending_text = _build_ending_text(
+            game,
+            players,
+        )
+
+        host = next(
+            (
+                player
+                for player in players
+                if player.is_host
+            ),
+            None,
+        )
+
+        # Закрываем все ожидающие голосования за мировые карты.
+        pending_proposals = db.scalars(
+            select(WorldCardProposal).where(
+                WorldCardProposal.game_id == game.id,
+                WorldCardProposal.status == "pending",
+            )
+        ).all()
+
+        for proposal in pending_proposals:
+            proposal.status = "resolved"
+            proposal.resolved_at = utc_now()
+
+            db.add(
+                ActionLog(
+                    game_id=game.id,
+                    actor_player_id=(
+                        host.id if host is not None else None
+                    ),
+                    action="world_card_vote_cancelled",
+                    details={
+                        "card_type": proposal.card_type,
+                        "round": proposal.target_round,
+                        "candidate_card_ids": (
+                            proposal.candidate_card_ids
+                        ),
+                        "reason": "game_finished",
+                    },
+                )
+            )
 
     game.status = "finished"
     game.current_phase = "finished"

@@ -51,6 +51,8 @@ function HomePage() {
   const [startingRunoffVoting, setStartingRunoffVoting] = useState(false)
   const [tieBreakPlayerId, setTieBreakPlayerId] = useState('')
 
+  const [skippingWorldCardVote, setSkippingWorldCardVote] = useState(false)
+
   function returnToJoinScreen() {
     sessionStorage.removeItem(PLAYER_SESSION_KEY)
 
@@ -773,6 +775,77 @@ function HomePage() {
     }
   }
 
+  async function handleSkipWorldCardVoting() {
+    if (
+      !lobby?.current_player_is_host ||
+      !lobby.world_card_proposal ||
+      skippingWorldCardVote
+    ) {
+      return
+    }
+
+    const confirmed = window.confirm(
+      'Пропустить голосование выбывших? Ни событие, ни помещение из предложенных вариантов не будут открыты.',
+    )
+
+    if (!confirmed) {
+      return
+    }
+
+    setSkippingWorldCardVote(true)
+    setGameActionError('')
+
+    try {
+      const response = await fetch(
+        '/api/games/skip-world-card-vote',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            code: lobby.code,
+            name: lobby.current_player_name,
+          }),
+        },
+      )
+
+      if (!response.ok) {
+        throw new Error(
+          await getErrorMessage(
+            response,
+            'Не удалось пропустить голосование за карту',
+          ),
+        )
+      }
+
+      const params = new URLSearchParams({
+        code: lobby.code,
+        player_name: lobby.current_player_name,
+      })
+
+      const stateResponse = await fetch(
+        `/api/games/state?${params.toString()}`,
+      )
+
+      if (!stateResponse.ok) {
+        throw new Error(
+          await getErrorMessage(
+            stateResponse,
+            'Голосование пропущено, но не удалось обновить состояние игры',
+          ),
+        )
+      }
+
+      setLobby(await stateResponse.json())
+      setConnectionError('')
+    } catch (err) {
+      setGameActionError(err.message)
+    } finally {
+      setSkippingWorldCardVote(false)
+    }
+  }
+
   async function handleActivateActionCard(payload) {
     if (!lobby || lobby.current_player_is_host) {
       return false
@@ -985,7 +1058,9 @@ function HomePage() {
           connectionError={connectionError}
           gameActionError={gameActionError}
           submitting={submittingWorldCardVote}
+          skipping={skippingWorldCardVote}
           onVote={handleWorldCardVote}
+          onSkip={handleSkipWorldCardVoting}
         />
       ) : lobby?.current_phase === 'lobby' ? (
         <LobbyScreen

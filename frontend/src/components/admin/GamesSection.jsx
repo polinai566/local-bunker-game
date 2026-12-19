@@ -603,9 +603,19 @@ function GamesSection({ token, cards, onSessionExpired }) {
       ...EMPTY_GAME_FORM,
       character_card_ids: [],
     })
+
     setEndings([])
     setActionCards([])
+
+    // Сбрасываем обе дополнительные колоды.
+    setEventCards([])
+    setRoomCards([])
+
+    // Сбрасываем выбранные шаблоны.
+    setEventTemplateToAdd('')
+    setRoomTemplateToAdd('')
     setTemplateToAdd('')
+
     setEditingGameId(null)
   }
 
@@ -803,8 +813,17 @@ function GamesSection({ token, cards, onSessionExpired }) {
           require_same_visibility: card.require_same_visibility,
           replacement_card_ids: [...card.replacement_card_ids],
         })),
-        event_cards: importedGame.event_cards || [],
-        room_cards: importedGame.room_cards || [],
+        event_cards: eventCards.map((card) => ({
+          source_template_id: card.source_template_id ?? null,
+          title: card.title,
+          description: card.description,
+        })),
+
+        room_cards: roomCards.map((card) => ({
+          source_template_id: card.source_template_id ?? null,
+          title: card.title,
+          description: card.description,
+        })),
       }
 
     const isEditing = editingGameId !== null
@@ -1102,20 +1121,24 @@ function GamesSection({ token, cards, onSessionExpired }) {
 
       const payload = {
         code: newCode.trim().toUpperCase(),
+
         apocalypse_text: importedGame.apocalypse_text,
         num_players: importedGame.num_players,
         end_threshold: importedGame.end_threshold,
+
         character_card_ids: importedGame.character_card_ids,
         endings: importedGame.endings,
+
         action_cards: importedGame.action_cards || [],
-        event_cards: eventCards.map((card) => ({
-          source_template_id: card.source_template_id,
+
+        event_cards: (importedGame.event_cards || []).map((card) => ({
+          source_template_id: card.source_template_id ?? null,
           title: card.title,
           description: card.description,
         })),
 
-        room_cards: roomCards.map((card) => ({
-          source_template_id: card.source_template_id,
+        room_cards: (importedGame.room_cards || []).map((card) => ({
+          source_template_id: card.source_template_id ?? null,
           title: card.title,
           description: card.description,
         })),

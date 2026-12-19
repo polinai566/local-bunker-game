@@ -1903,6 +1903,103 @@ def cast_world_card_vote(
 
 
 @router.post(
+    "/api/games/skip-world-card-vote",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def skip_world_card_vote(
+    data: GameJoinRequest,
+    db: Session = Depends(get_db),
+):
+    normalized_code = data.code.strip().upper()
+    normalized_name = data.name.strip().casefold()
+
+    with join_lock:
+        game = db.scalar(
+            select(Game).where(
+                Game.code == normalized_code
+            )
+        )
+
+        if game is None:
+            raise HTTPException(
+                404,
+                "Игра не найдена",
+            )
+
+        if (
+            game.status != "active"
+            or game.current_phase != "reveal"
+        ):
+            raise HTTPException(
+                409,
+                "Сейчас нельзя пропустить голосование за карту",
+            )
+
+        proposal = _get_pending_world_card_proposal(
+            db,
+            game.id,
+        )
+
+        if proposal is None:
+            raise HTTPException(
+                409,
+                "Сейчас нет открытого выбора карты",
+            )
+
+        players = db.scalars(
+            select(Player).where(
+                Player.game_id == game.id
+            )
+        ).all()
+
+        current_player = next(
+            (
+                player
+                for player in players
+                if player.name.casefold() == normalized_name
+            ),
+            None,
+        )
+
+        if current_player is None:
+            raise HTTPException(
+                404,
+                "Игрок не найден",
+            )
+
+        if not current_player.is_host:
+            raise HTTPException(
+                403,
+                "Пропустить голосование может только ведущий",
+            )
+
+        # Закрываем предложение, но не открываем ни одну карту.
+        proposal.status = "resolved"
+        proposal.resolved_at = utc_now()
+
+        db.add(
+            ActionLog(
+                game_id=game.id,
+                actor_player_id=current_player.id,
+                action="world_card_vote_skipped",
+                details={
+                    "card_type": proposal.card_type,
+                    "round": proposal.target_round,
+                    "candidate_card_ids": (
+                        proposal.candidate_card_ids
+                    ),
+                },
+            )
+        )
+
+        db.commit()
+
+    return Response(
+        status_code=status.HTTP_204_NO_CONTENT
+    )
+
+
+@router.post(
     "/api/games/close-room",
     status_code=status.HTTP_204_NO_CONTENT,
 )

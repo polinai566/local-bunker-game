@@ -1,6 +1,7 @@
 from models import (
     GameEventCard,
     GameRoomCard,
+    WorldCardProposal,
     Vote,
 )
 
@@ -252,3 +253,142 @@ def test_card_types_alternate_by_round(
     assert proposal["target_round"] == 3
     assert proposal["card_type"] == "room"
     assert len(proposal["options"]) == 2
+
+def test_host_can_skip_world_card_vote_without_opening_a_card(
+    client,
+    db_session,
+    make_game,
+):
+    game, host, players = make_game()
+
+    add_world_cards(db_session, game)
+
+    prepare_voting_result(
+        client,
+        db_session,
+        game,
+        players,
+    )
+
+    proposal = get_state(
+        client,
+        "Ведущий",
+    )["world_card_proposal"]
+
+    assert proposal is not None
+
+    # Обычный игрок не может пропустить голосование.
+    forbidden = client.post(
+        "/api/games/skip-world-card-vote",
+        json={
+            "code": "TEST01",
+            "name": "Борис",
+        },
+    )
+
+    assert forbidden.status_code == 403
+
+    # Пропуск ведущим.
+    response = client.post(
+        "/api/games/skip-world-card-vote",
+        json={
+            "code": "TEST01",
+            "name": "Ведущий",
+        },
+    )
+
+    assert response.status_code == 204
+
+    state = get_state(client, "Ведущий")
+
+    # Предложение больше не ожидает голосования.
+    assert state["world_card_proposal"] is None
+
+    # Ни одна карта не открыта.
+    assert state["opened_world_cards"] == []
+
+    skipped_proposal = db_session.query(
+        WorldCardProposal
+    ).filter_by(
+        game_id=game.id,
+        target_round=2,
+    ).one()
+
+    assert skipped_proposal.status == "resolved"
+    assert skipped_proposal.chosen_card_id is None
+
+
+def test_force_finishing_game_clears_pending_world_card_vote(
+    admin_client,
+    db_session,
+    make_game,
+):
+    game, host, players = make_game(
+        phase="reveal",
+        round_number=2,
+    )
+
+    add_world_cards(db_session, game)
+
+    cards = db_session.query(
+        GameEventCard
+    ).filter_by(
+        game_id=game.id,
+    ).all()
+
+    game.endings = [
+        {
+            "text": "Итоговая концовка",
+            "must_include_card_ids": [],
+            "must_exclude_card_ids": [],
+            "condition": None,
+        }
+    ]
+
+    proposal = WorldCardProposal(
+        game_id=game.id,
+        target_round=2,
+        card_type="event",
+        candidate_card_ids=[
+            card.id for card in cards
+        ],
+        status="pending",
+    )
+
+    db_session.add(proposal)
+    db_session.commit()
+
+    response = admin_client.post(
+        f"/api/games/{game.id}/finish",
+    )
+
+    assert response.status_code == 200
+
+    assert (
+        response.json()["ending_text"]
+        == "Итоговая концовка"
+    )
+
+    state = get_state(
+        admin_client,
+        "Ведущий",
+    )
+
+    assert state["status"] == "finished"
+    assert state["current_phase"] == "finished"
+
+    # Незавершённое голосование больше не блокирует интерфейс.
+    assert state["world_card_proposal"] is None
+
+    # Предложенная карта не считается открытой.
+    assert state["opened_world_cards"] == []
+
+    saved_proposal = db_session.query(
+        WorldCardProposal
+    ).filter_by(
+        game_id=game.id,
+        target_round=2,
+    ).one()
+
+    assert saved_proposal.status == "resolved"
+    assert saved_proposal.chosen_card_id is None

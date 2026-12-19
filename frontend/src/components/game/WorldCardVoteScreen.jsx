@@ -17,7 +17,9 @@ export default function WorldCardVoteScreen({
   connectionError,
   gameActionError,
   submitting,
+  skipping,
   onVote,
+  onSkip,
 }) {
   const proposal = lobby.world_card_proposal
   const [selectedCardId, setSelectedCardId] = useState('')
@@ -97,15 +99,32 @@ export default function WorldCardVoteScreen({
               disabled={!selectedCardId || submitting}
               onClick={() => onVote(Number(selectedCardId))}
             >
-              {submitting ? 'Отправляем голос...' : 'Подтвердить выбор'}
+              {submitting
+                ? 'Отправляем голос...'
+                : 'Подтвердить выбор'}
             </button>
           </section>
         )
+      ) : lobby.current_player_is_host ? (
+        <>
+          <div className="lobby-waiting">
+            Выбывшие игроки выбирают следующую карту.
+          </div>
+
+          <button
+            type="button"
+            className="button button-secondary button-full"
+            onClick={onSkip}
+            disabled={skipping}
+          >
+            {skipping
+              ? 'Пропускаем голосование...'
+              : 'Пропустить голосование'}
+          </button>
+        </>
       ) : (
         <div className="lobby-waiting">
-          {lobby.current_player_is_host
-            ? 'Выбывшие игроки выбирают следующую карту. Результат появится здесь автоматически.'
-            : 'Вы продолжаете игру. Сейчас выбывшие игроки выбирают следующую карту.'}
+          Вы продолжаете игру. Сейчас выбывшие игроки выбирают следующую карту.
         </div>
       )}
 
