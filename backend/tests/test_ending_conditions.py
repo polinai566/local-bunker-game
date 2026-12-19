@@ -539,3 +539,189 @@ def test_game_schema_rejects_malformed_ending_condition():
 
     with pytest.raises(ValidationError):
         GameCreate.model_validate(payload)
+
+def test_world_card_condition_matches_opened_event():
+    condition = {
+        "op": "world_card",
+        "card_type": "event",
+        "card_title": "Отключение электричества",
+        "opened": True,
+    }
+
+    opened_cards = [
+        SimpleNamespace(
+            card_type="event",
+            title="Отключение электричества",
+        )
+    ]
+
+    assert evaluate_ending_condition(
+        condition,
+        [],
+        get_player_category_value,
+        opened_cards,
+    ) is True
+
+
+def test_world_card_condition_fails_when_card_was_not_opened():
+    condition = {
+        "op": "world_card",
+        "card_type": "room",
+        "card_title": "Медицинский отсек",
+        "opened": True,
+    }
+
+    opened_cards = []
+
+    assert evaluate_ending_condition(
+        condition,
+        [],
+        get_player_category_value,
+        opened_cards,
+    ) is False
+
+
+def test_world_card_condition_can_require_card_not_to_be_opened():
+    condition = {
+        "op": "world_card",
+        "card_type": "event",
+        "card_title": "Пожар",
+        "opened": False,
+    }
+
+    opened_cards = []
+
+    assert evaluate_ending_condition(
+        condition,
+        [],
+        get_player_category_value,
+        opened_cards,
+    ) is True
+
+
+def test_world_card_condition_works_inside_and():
+    condition = {
+        "op": "and",
+        "conditions": [
+            {
+                "op": "world_card",
+                "card_type": "event",
+                "card_title": "Пожар",
+                "opened": True,
+            },
+            {
+                "op": "world_card",
+                "card_type": "room",
+                "card_title": "Медицинский отсек",
+                "opened": True,
+            },
+        ],
+    }
+
+    opened_cards = [
+        SimpleNamespace(
+            card_type="event",
+            title="Пожар",
+        ),
+        SimpleNamespace(
+            card_type="room",
+            title="Медицинский отсек",
+        ),
+    ]
+
+    assert evaluate_ending_condition(
+        condition,
+        [],
+        get_player_category_value,
+        opened_cards,
+    ) is True
+
+
+def test_ending_text_uses_opened_world_cards():
+    condition = {
+        "op": "world_card",
+        "card_type": "event",
+        "card_title": "Пожар",
+        "opened": True,
+    }
+
+    opened_cards = [
+        SimpleNamespace(
+            card_type="event",
+            title="Пожар",
+        )
+    ]
+
+    result = _build_ending_text(
+        make_game(condition),
+        [],
+        opened_cards,
+    )
+
+    assert result == "Особая концовка"
+
+
+def test_game_schema_accepts_world_card_condition():
+    payload = {
+        "code": "TEST01",
+        "apocalypse_text": "Тестовый апокалипсис",
+        "num_players": 3,
+        "end_threshold": 1,
+        "character_card_ids": [1, 2, 3],
+
+        "event_cards": [
+            {
+                "title": "Пожар",
+                "description": "В бункере начался пожар.",
+            }
+        ],
+
+        "endings": [
+            {
+                "text": "Особая концовка",
+                "condition": {
+                    "op": "world_card",
+                    "card_type": "event",
+                    "card_title": "Пожар",
+                    "opened": True,
+                },
+            },
+            {
+                "text": "Дефолтная концовка",
+            },
+        ],
+    }
+
+    game = GameCreate.model_validate(payload)
+
+    assert game.endings[0].condition["op"] == "world_card"
+
+
+def test_game_schema_rejects_missing_world_card_reference():
+    payload = {
+        "code": "TEST01",
+        "apocalypse_text": "Тестовый апокалипсис",
+        "num_players": 3,
+        "end_threshold": 1,
+        "character_card_ids": [1, 2, 3],
+
+        "event_cards": [],
+
+        "endings": [
+            {
+                "text": "Особая концовка",
+                "condition": {
+                    "op": "world_card",
+                    "card_type": "event",
+                    "card_title": "Несуществующее событие",
+                    "opened": True,
+                },
+            },
+            {
+                "text": "Дефолтная концовка",
+            },
+        ],
+    }
+
+    with pytest.raises(ValidationError):
+        GameCreate.model_validate(payload)

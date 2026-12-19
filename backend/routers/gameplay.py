@@ -47,6 +47,7 @@ from services.game_logic import (
     _build_effective_character_card,
     build_character_card_snapshot,
     get_player_character_card_snapshot,
+    get_opened_world_cards,
 )
 from services.locks import join_lock
 from services.presence import _get_online_player_ids, mark_player_online
@@ -283,80 +284,6 @@ def _create_world_card_proposal(
     db.flush()
 
     return proposal
-
-
-def _get_opened_world_cards(
-    db: Session,
-    game_id: int,
-) -> list[OpenedWorldCardRead]:
-    proposals = db.scalars(
-        select(WorldCardProposal)
-        .where(
-            WorldCardProposal.game_id == game_id,
-            WorldCardProposal.status == "resolved",
-            WorldCardProposal.chosen_card_id.is_not(None),
-        )
-        .order_by(
-            WorldCardProposal.target_round,
-            WorldCardProposal.id,
-        )
-    ).all()
-
-    event_ids = [
-        item.chosen_card_id
-        for item in proposals
-        if item.card_type == "event"
-    ]
-
-    room_ids = [
-        item.chosen_card_id
-        for item in proposals
-        if item.card_type == "room"
-    ]
-
-    events_by_id = {
-        card.id: card
-        for card in db.scalars(
-            select(GameEventCard).where(
-                GameEventCard.game_id == game_id,
-                GameEventCard.id.in_(event_ids),
-            )
-        ).all()
-    } if event_ids else {}
-
-    rooms_by_id = {
-        card.id: card
-        for card in db.scalars(
-            select(GameRoomCard).where(
-                GameRoomCard.game_id == game_id,
-                GameRoomCard.id.in_(room_ids),
-            )
-        ).all()
-    } if room_ids else {}
-
-    result = []
-
-    for proposal in proposals:
-        card = (
-            events_by_id.get(proposal.chosen_card_id)
-            if proposal.card_type == "event"
-            else rooms_by_id.get(proposal.chosen_card_id)
-        )
-
-        if card is None:
-            continue
-
-        result.append(
-            OpenedWorldCardRead(
-                id=card.id,
-                card_type=proposal.card_type,
-                title=card.title,
-                description=card.description,
-                opened_round=proposal.target_round,
-            )
-        )
-
-    return result
 
 
 @router.post(
@@ -1694,6 +1621,7 @@ def resolve_voting(
                 game.ending_text = _build_ending_text(
                     game,
                     players,
+                    get_opened_world_cards(db, game.id),
                 )
                 game.status = "finished"
                 game.current_phase = "finished"
@@ -2397,7 +2325,7 @@ def get_game_state(
             ),
         )
 
-    opened_world_cards = _get_opened_world_cards(
+    opened_world_cards = get_opened_world_cards(
         db,
         game.id,
     )

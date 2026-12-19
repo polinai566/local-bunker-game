@@ -4,6 +4,14 @@ from collections.abc import Callable
 from typing import Any
 
 
+WORLD_CARD_TYPES = {
+    "event",
+    "room",
+}
+
+MAX_WORLD_CARD_TITLE_LENGTH = 100
+
+
 CATEGORY_KEYS = {
     "biology",
     "profession",
@@ -249,6 +257,41 @@ def _validate_node(
 
         return
 
+    # Проверка того, открывалась ли карта события или помещения.
+    if op == "world_card":
+        _check_keys(
+            node,
+            {
+                "op",
+                "card_type",
+                "card_title",
+                "opened",
+            },
+        )
+
+        if node["card_type"] not in WORLD_CARD_TYPES:
+            raise ValueError(
+                "Неизвестный тип мировой карты"
+            )
+
+        title = node["card_title"]
+
+        if (
+            not isinstance(title, str)
+            or not title.strip()
+            or len(title) > MAX_WORLD_CARD_TITLE_LENGTH
+        ):
+            raise ValueError(
+                "Необходимо указать название мировой карты"
+            )
+
+        if not isinstance(node["opened"], bool):
+            raise ValueError(
+                "Поле opened должно быть логическим значением"
+            )
+
+        return
+
     # Проверка конкретной характеристики персонажа.
     if op == "category":
         _check_keys(
@@ -342,6 +385,55 @@ def validate_ending_condition(
     )
 
 
+def validate_world_card_references(
+    condition: dict,
+    event_titles: set[str],
+    room_titles: set[str],
+) -> None:
+    """
+    Проверяет, что все карты из условий концовок
+    присутствуют в колодах конкретной игры.
+    """
+
+    normalized_event_titles = {
+        title.strip().casefold()
+        for title in event_titles
+    }
+
+    normalized_room_titles = {
+        title.strip().casefold()
+        for title in room_titles
+    }
+
+    def visit(node: dict) -> None:
+        if node.get("op") == "world_card":
+            card_type = node["card_type"]
+            card_title = node["card_title"].strip().casefold()
+
+            available_titles = (
+                normalized_event_titles
+                if card_type == "event"
+                else normalized_room_titles
+            )
+
+            if card_title not in available_titles:
+                raise ValueError(
+                    "Условие концовки ссылается на отсутствующую "
+                    f"карту: {node['card_title']}"
+                )
+
+        for child in node.get("conditions", []):
+            visit(child)
+
+        for key in ("condition", "where"):
+            child = node.get(key)
+
+            if isinstance(child, dict):
+                visit(child)
+
+    visit(condition)
+
+
 def _compare_numbers(
     left: float,
     comparison: str,
@@ -373,6 +465,7 @@ def _evaluate_node(
     survivors: list,
     bindings: dict[str, Any],
     get_category_value: Callable[[Any, str], str],
+    opened_world_cards: list,
 ) -> bool:
 
     op = node["op"]
@@ -384,6 +477,7 @@ def _evaluate_node(
                 survivors,
                 bindings,
                 get_category_value,
+                opened_world_cards,
             )
             for child in node["conditions"]
         )
@@ -395,6 +489,7 @@ def _evaluate_node(
                 survivors,
                 bindings,
                 get_category_value,
+                opened_world_cards,
             )
             for child in node["conditions"]
         )
@@ -405,6 +500,7 @@ def _evaluate_node(
             survivors,
             bindings,
             get_category_value,
+            opened_world_cards,
         )
 
     if op == "exists":
@@ -431,6 +527,7 @@ def _evaluate_node(
                 survivors,
                 nested_bindings,
                 get_category_value,
+                opened_world_cards,
             ):
                 return True
 
@@ -462,6 +559,7 @@ def _evaluate_node(
                 survivors,
                 nested_bindings,
                 get_category_value,
+                opened_world_cards,
             ):
                 matched += 1
 
@@ -470,6 +568,26 @@ def _evaluate_node(
             node["comparison"],
             node["value"],
         )
+
+    if op == "world_card":
+        card_type = node["card_type"]
+        expected_title = node["card_title"].strip().casefold()
+
+        was_opened = any(
+            (
+                card.get("card_type")
+                if isinstance(card, dict)
+                else getattr(card, "card_type", None)
+            ) == card_type
+            and (
+                card.get("title")
+                if isinstance(card, dict)
+                else getattr(card, "title", "")
+            ).strip().casefold() == expected_title
+            for card in opened_world_cards
+        )
+
+        return was_opened is node["opened"]
 
     if op == "category":
         player = bindings[node["player"]]
@@ -528,12 +646,13 @@ def evaluate_ending_condition(
     condition: dict,
     survivors: list,
     get_category_value: Callable[[Any, str], str],
+    opened_world_cards: list | None = None,
 ) -> bool:
     """
-    Вычисляет условие относительно выживших игроков.
+    Вычисляет условие концовки.
 
-    Все проверки характеристик выполняются
-    по актуальным значениям карточек.
+    Проверяет характеристики выживших и историю
+    открытых событий и помещений.
     """
 
     validate_ending_condition(condition)
@@ -543,4 +662,5 @@ def evaluate_ending_condition(
         survivors,
         bindings={},
         get_category_value=get_category_value,
+        opened_world_cards=opened_world_cards or [],
     )

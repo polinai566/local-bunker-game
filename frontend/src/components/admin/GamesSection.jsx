@@ -1406,9 +1406,10 @@ function GamesSection({ token, cards, onSessionExpired }) {
                       ))}
                     </div>
                   </div>
-
                   <EndingConditionEditor
                     condition={ending.condition || null}
+                    eventCards={eventCards}
+                    roomCards={roomCards}
                     onChange={(condition) =>
                       updateEnding(index, 'condition', condition)
                     }

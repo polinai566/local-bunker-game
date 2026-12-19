@@ -20,7 +20,10 @@ from models import (
     utc_now,
 )
 from schemas import GameCreate, GameDuplicateRequest, GameRead
-from services.game_logic import _build_ending_text
+from services.game_logic import (
+    _build_ending_text,
+    get_opened_world_cards,
+)
 
 router = APIRouter()
 
@@ -428,6 +431,7 @@ def finish_game(
         game.ending_text = _build_ending_text(
             game,
             players,
+            get_opened_world_cards(db, game.id),
         )
 
         host = next(

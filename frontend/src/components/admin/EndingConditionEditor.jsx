@@ -15,6 +15,7 @@ const NODE_OPTIONS = [
   { value: 'not', label: 'НЕ — отрицание' },
   { value: 'exists', label: 'Есть подходящий игрок' },
   { value: 'count', label: 'Количество подходящих игроков' },
+  { value: 'world_card', label: 'Открытие события или помещения' },
 ]
 
 const STRING_COMPARISONS = [
@@ -45,6 +46,15 @@ const COUNT_COMPARISONS = [
 
 const MAX_CHILDREN = 20
 const MAX_DEPTH = 12
+
+function getAvailableNodeOptions(worldCards, selectedValue = null) {
+  return NODE_OPTIONS.filter(
+    (option) =>
+      option.value !== 'world_card' ||
+      worldCards.length > 0 ||
+      selectedValue === 'world_card',
+  )
+}
 
 function collectVariables(node, result = new Set()) {
   if (!node || typeof node !== 'object') {
@@ -103,6 +113,7 @@ function createConditionNode(
   type,
   scope,
   usedVariables,
+  worldCards = [],
 ) {
   if (type === 'category') {
     if (scope.length === 0) {
@@ -110,6 +121,21 @@ function createConditionNode(
     }
 
     return createCategoryNode(scope[0].name)
+  }
+
+  if (type === 'world_card') {
+    const card = worldCards[0]
+
+    if (!card) {
+      return null
+    }
+
+    return {
+      op: 'world_card',
+      card_type: card.card_type,
+      card_title: card.title,
+      opened: true,
+    }
   }
 
   if (type === 'exists') {
@@ -141,6 +167,7 @@ function createConditionNode(
         'exists',
         scope,
         usedVariables,
+        worldCards,
       ),
     }
   }
@@ -153,11 +180,13 @@ function createConditionNode(
           'exists',
           scope,
           usedVariables,
+          worldCards,
         ),
         createConditionNode(
           'exists',
           scope,
           usedVariables,
+          worldCards,
         ),
       ],
     }
@@ -207,9 +236,15 @@ function Field({ label, children }) {
 function NodeTypeSelect({
   value,
   scope,
+  worldCards = [],
   onChange,
   disabled = false,
 }) {
+  const availableOptions = getAvailableNodeOptions(
+    worldCards,
+    value,
+  )
+
   return (
     <select
       className="ending-condition-select"
@@ -219,7 +254,7 @@ function NodeTypeSelect({
         onChange(event.target.value)
       }
     >
-      {NODE_OPTIONS.map((option) => (
+      {availableOptions.map((option) => (
         <option
           key={option.value}
           value={option.value}
@@ -282,6 +317,7 @@ function ConditionNodeEditor({
   onChange,
   onRemove,
   depth = 1,
+  worldCards = [],
 }) {
 
   if (!node || depth > MAX_DEPTH) {
@@ -312,6 +348,7 @@ function ConditionNodeEditor({
       type,
       scope,
       usedVariables,
+      worldCards
     )
 
     if (!replacement) return
@@ -356,6 +393,7 @@ function ConditionNodeEditor({
       type,
       scope,
       usedVariables,
+      worldCards
     )
 
     if (!child) return
@@ -422,6 +460,7 @@ function ConditionNodeEditor({
           value={node.op}
           scope={scope}
           onChange={replaceNode}
+          worldCards={worldCards}
         />
 
         {onRemove && (
@@ -456,6 +495,7 @@ function ConditionNodeEditor({
                     : undefined
                 }
                 depth={depth + 1}
+                worldCards={worldCards}
               />
             ))}
           </div>
@@ -476,7 +516,7 @@ function ConditionNodeEditor({
                 Добавить вложенное условие...
               </option>
 
-              {NODE_OPTIONS.map((option) => (
+              {getAvailableNodeOptions(worldCards).map((option) => (
                 <option
                   key={option.value}
                   value={option.value}
@@ -510,7 +550,85 @@ function ConditionNodeEditor({
             scope={scope}
             onChange={onChange}
             depth={depth + 1}
+            worldCards={worldCards}
           />
+        </div>
+      )}
+
+      {node.op === 'world_card' && (
+        <div className="ending-condition-fields">
+          <Field label="Событие или помещение">
+            {(() => {
+              const selectedIndex = worldCards.findIndex(
+                (card) =>
+                  card.card_type === node.card_type &&
+                  card.title === node.card_title,
+              )
+
+              const selectedValue =
+                selectedIndex === -1
+                  ? 'missing'
+                  : String(selectedIndex)
+
+              return (
+                <select
+                  className="ending-condition-select"
+                  value={selectedValue}
+                  onChange={(event) => {
+                    const card = worldCards[
+                      Number(event.target.value)
+                    ]
+
+                    if (!card) return
+
+                    update({
+                      card_type: card.card_type,
+                      card_title: card.title,
+                    })
+                  }}
+                >
+                  {selectedIndex === -1 && (
+                    <option value="missing" disabled>
+                      Не найдена в текущей колоде: {node.card_title}
+                    </option>
+                  )}
+
+                  {worldCards.map((card, index) => (
+                    <option
+                      key={`${card.card_type}-${index}`}
+                      value={String(index)}
+                    >
+                      {card.card_type === 'event'
+                        ? 'Событие'
+                        : 'Помещение'}
+                      {' — '}
+                      {card.title}
+                    </option>
+                  ))}
+                </select>
+              )
+            })()}
+          </Field>
+
+          <Field label="Проверяемое состояние">
+            <select
+              className="ending-condition-select"
+              value={node.opened ? 'opened' : 'not_opened'}
+              onChange={(event) =>
+                update({
+                  opened: event.target.value === 'opened',
+                })
+              }
+            >
+              <option value="opened">
+                Карта была открыта
+              </option>
+
+              <option value="not_opened">
+                Карта не была открыта
+              </option>
+            </select>
+          </Field>
         </div>
       )}
 
@@ -592,6 +710,7 @@ function ConditionNodeEditor({
               scope={nestedScope}
               onChange={onChange}
               depth={depth + 1}
+              worldCards={worldCards}
             />
           </div>
         </>
@@ -701,9 +820,9 @@ function ConditionNodeEditor({
             (item) => item.value === node.comparison,
           ) && (
             <p className="ending-condition-hint">
-              Для числовой проверки берётся первое число
-              из значения характеристики.
-              Например, из «Женщина, 35 лет» будет взято 35.
+              Можно использовать характеристики выживших игроков,
+              изменения от ActionCards и историю открытых событий
+              и помещений.
             </p>
           )}
         </>
@@ -715,12 +834,28 @@ function ConditionNodeEditor({
 export default function EndingConditionEditor({
   condition,
   onChange,
+  eventCards = [],
+  roomCards = [],
 }) {
+
+  const worldCards = [
+    ...eventCards.map((card) => ({
+      card_type: 'event',
+      title: card.title,
+    })),
+
+    ...roomCards.map((card) => ({
+      card_type: 'room',
+      title: card.title,
+    })),
+  ]
+
   function addRootCondition(type) {
     const node = createConditionNode(
       type,
       [],
       new Set(),
+      worldCards
     )
 
     onChange(node)
@@ -755,6 +890,7 @@ export default function EndingConditionEditor({
           path={[]}
           scope={[]}
           onChange={onChange}
+          worldCards={worldCards}
         />
       ) : (
         <Field label="Начать конструирование">
@@ -769,7 +905,7 @@ export default function EndingConditionEditor({
               Выберите тип условия...
             </option>
 
-            {NODE_OPTIONS.map((option) => (
+            {getAvailableNodeOptions(worldCards).map((option) => (
               <option
                 key={option.value}
                 value={option.value}

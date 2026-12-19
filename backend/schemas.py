@@ -1,7 +1,10 @@
 from typing import Annotated, Any, Literal
 from datetime import datetime
 from action_card_constants import ACTION_CARD_TYPES
-from services.ending_conditions import validate_ending_condition
+from services.ending_conditions import (
+    validate_ending_condition,
+    validate_world_card_references,
+)
 
 from pydantic import (
     BaseModel,
@@ -611,6 +614,24 @@ class GameCreate(BaseModel):
             if len(template_ids) != len(set(template_ids)):
                 raise ValueError(
                     f"В колоде {deck_name} один шаблон добавлен несколько раз"
+                )
+
+        event_titles = {
+            card.title
+            for card in self.event_cards
+        }
+
+        room_titles = {
+            card.title
+            for card in self.room_cards
+        }
+
+        for ending in self.endings:
+            if ending.condition is not None:
+                validate_world_card_references(
+                    ending.condition,
+                    event_titles,
+                    room_titles,
                 )
 
         # Проверяем индивидуальную колоду ActionCards.
