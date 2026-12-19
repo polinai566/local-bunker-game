@@ -7,6 +7,7 @@ import {
   EliminatedPlayers,
   CharacterCardFields,
 } from './GameShared.jsx'
+import WorldCardHistory from './WorldCardHistory.jsx'
 
 function VoteResultsList({ voteResults, highestVoteCount }) {
   return (
@@ -65,6 +66,7 @@ export default function VotingScreen({
       />
 
       <ApocalypseDetails text={lobby.apocalypse_text} />
+      <WorldCardHistory cards={lobby.opened_world_cards || []} />
 
       {lobby.current_player_is_host ? (
         <section>

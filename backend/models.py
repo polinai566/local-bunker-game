@@ -192,6 +192,12 @@ class Game(Base):
         order_by="GameRoomCard.id",
     )
 
+    world_card_proposals: Mapped[list["WorldCardProposal"]] = relationship(
+        back_populates="game",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+
 
 class Player(Base):
     __tablename__ = "players"
@@ -567,6 +573,124 @@ class GameRoomCard(Base):
 
     game: Mapped["Game"] = relationship(
         back_populates="room_cards",
+    )
+
+
+class WorldCardProposal(Base):
+    """Два варианта карты, предложенные выбывшим игрокам."""
+
+    __tablename__ = "world_card_proposals"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "game_id",
+            "target_round",
+            name="uq_world_card_proposal_per_round",
+        ),
+        CheckConstraint(
+            "card_type IN ('event', 'room')",
+            name="ck_world_card_proposal_type",
+        ),
+        CheckConstraint(
+            "status IN ('pending', 'resolved')",
+            name="ck_world_card_proposal_status",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+    game_id: Mapped[int] = mapped_column(
+        ForeignKey("games.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+
+    target_round: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+    )
+
+    card_type: Mapped[str] = mapped_column(
+        String(10),
+        nullable=False,
+    )
+
+    # Два ID из game_event_cards либо game_room_cards.
+    candidate_card_ids: Mapped[list[int]] = mapped_column(
+        JSON,
+        nullable=False,
+    )
+
+    chosen_card_id: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+    )
+
+    status: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default="pending",
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime,
+        nullable=False,
+        default=utc_now,
+    )
+
+    resolved_at: Mapped[datetime | None] = mapped_column(
+        DateTime,
+        nullable=True,
+    )
+
+    votes: Mapped[list["WorldCardVote"]] = relationship(
+        back_populates="proposal",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+
+    game: Mapped["Game"] = relationship(
+        back_populates="world_card_proposals",
+    )
+
+
+class WorldCardVote(Base):
+    """Голос выбывшего игрока за один из двух вариантов."""
+
+    __tablename__ = "world_card_votes"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "proposal_id",
+            "player_id",
+            name="uq_world_card_vote_per_player",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+    proposal_id: Mapped[int] = mapped_column(
+        ForeignKey("world_card_proposals.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+
+    player_id: Mapped[int] = mapped_column(
+        ForeignKey("players.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+
+    card_id: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime,
+        nullable=False,
+        default=utc_now,
+    )
+
+    proposal: Mapped["WorldCardProposal"] = relationship(
+        back_populates="votes",
     )
 
 

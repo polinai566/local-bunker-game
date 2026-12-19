@@ -3,6 +3,7 @@ import {
   ApocalypseDetails,
   ActionError
 } from './GameShared.jsx'
+import WorldCardHistory from './WorldCardHistory.jsx'
 
 function FinalCharacterCard({ player }) {
   return (
@@ -71,6 +72,7 @@ export default function FinishedScreen({
       </div>
 
       <ApocalypseDetails text={lobby.apocalypse_text} />
+      <WorldCardHistory cards={lobby.opened_world_cards || []} />
       <ActionError message={gameActionError} />
 
       <section>

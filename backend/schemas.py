@@ -218,6 +218,39 @@ class PlayerActionCardRead(BaseModel):
     is_used: bool
     
 
+class WorldCardVoteRequest(GameJoinRequest):
+    card_id: PositiveInt
+
+
+class WorldCardOptionRead(BaseModel):
+    id: int
+    title: str
+
+
+class WorldCardProposalRead(BaseModel):
+    id: int
+    target_round: int
+    card_type: Literal["event", "room"]
+
+    # Для живых игроков и ведущего этот список будет пустым.
+    options: list[WorldCardOptionRead] = Field(
+        default_factory=list
+    )
+
+    votes_submitted: int = 0
+    votes_required: int = 0
+    current_player_has_voted: bool = False
+    current_player_can_vote: bool = False
+
+
+class OpenedWorldCardRead(BaseModel):
+    id: int
+    card_type: Literal["event", "room"]
+    title: str
+    description: str
+    opened_round: int
+
+
 class GameStateRead(GameLobbyRead):
     status: str
     room_closed: bool = False
@@ -244,6 +277,12 @@ class GameStateRead(GameLobbyRead):
     )
 
     current_player_action_cards: list[PlayerActionCardRead] = Field(
+        default_factory=list
+    )
+
+    world_card_proposal: WorldCardProposalRead | None = None
+
+    opened_world_cards: list[OpenedWorldCardRead] = Field(
         default_factory=list
     )
 

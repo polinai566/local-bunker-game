@@ -8,6 +8,7 @@ import {
 } from './GameShared.jsx'
 
 import { CHARACTER_FIELDS } from '../../constants/characterFields.js'
+import WorldCardHistory from './WorldCardHistory.jsx'
 
 export default function RevealScreen({
   lobby,
@@ -30,6 +31,7 @@ export default function RevealScreen({
       />
 
       <ApocalypseDetails text={lobby.apocalypse_text} />
+      <WorldCardHistory cards={lobby.opened_world_cards || []} />
 
       {lobby.last_eliminated_player_name && (
         <div className="lobby-waiting">

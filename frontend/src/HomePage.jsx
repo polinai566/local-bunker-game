@@ -18,6 +18,7 @@ import FinishedScreen from './components/game/FinishedScreen.jsx'
 import JoinScreen from './components/game/JoinScreen.jsx'
 import UnknownPhaseScreen from './components/game/UnknownPhaseScreen.jsx'
 import ActionCardSummary from './components/game/ActionCardSummary.jsx'
+import WorldCardVoteScreen from './components/game/WorldCardVoteScreen.jsx'
 
 const PLAYER_SESSION_KEY = 'bunkerPlayerSession'
 
@@ -44,6 +45,7 @@ function HomePage() {
 
   const [selectedVoteTargetId, setSelectedVoteTargetId] = useState('')
   const [submittingVote, setSubmittingVote] = useState(false)
+  const [submittingWorldCardVote, setSubmittingWorldCardVote] = useState(false)
   const [resolvingVoting, setResolvingVoting] = useState(false)
   const [revealingVotingResults, setRevealingVotingResults] = useState(false)
   const [startingRunoffVoting, setStartingRunoffVoting] = useState(false)
@@ -711,6 +713,66 @@ function HomePage() {
     }
   }
 
+  async function handleWorldCardVote(cardId) {
+    if (
+      !lobby?.world_card_proposal?.current_player_can_vote ||
+      submittingWorldCardVote
+    ) {
+      return
+    }
+
+    setSubmittingWorldCardVote(true)
+    setGameActionError('')
+
+    try {
+      const response = await fetch('/api/games/world-card-vote', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          code: lobby.code,
+          name: lobby.current_player_name,
+          card_id: cardId,
+        }),
+      })
+
+      if (!response.ok) {
+        throw new Error(
+          await getErrorMessage(
+            response,
+            'Не удалось отправить голос за карту',
+          ),
+        )
+      }
+
+      const params = new URLSearchParams({
+        code: lobby.code,
+        player_name: lobby.current_player_name,
+      })
+
+      const stateResponse = await fetch(
+        `/api/games/state?${params.toString()}`,
+      )
+
+      if (!stateResponse.ok) {
+        throw new Error(
+          await getErrorMessage(
+            stateResponse,
+            'Голос принят, но не удалось обновить состояние игры',
+          ),
+        )
+      }
+
+      setLobby(await stateResponse.json())
+      setConnectionError('')
+    } catch (err) {
+      setGameActionError(err.message)
+    } finally {
+      setSubmittingWorldCard(false)
+    }
+  }
+
   async function handleActivateActionCard(payload) {
     if (!lobby || lobby.current_player_is_host) {
       return false
@@ -902,7 +964,7 @@ function HomePage() {
         </a>
       </header>
 
-      {lobby && (
+      {lobby && !lobby.world_card_proposal && (
         <ActionCardSummary
           cards={lobby.current_player_action_cards || []}
           isHost={lobby.current_player_is_host}
@@ -916,6 +978,15 @@ function HomePage() {
 
       {restoringSession ? (
         <SessionRestoringScreen />
+      ) : lobby?.world_card_proposal ? (
+        <WorldCardVoteScreen
+          lobby={lobby}
+          currentPlayerIsEliminated={currentPlayerIsEliminated}
+          connectionError={connectionError}
+          gameActionError={gameActionError}
+          submitting={submittingWorldCardVote}
+          onVote={handleWorldCardVote}
+        />
       ) : lobby?.current_phase === 'lobby' ? (
         <LobbyScreen
           lobby={lobby}

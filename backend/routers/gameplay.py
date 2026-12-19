@@ -16,6 +16,10 @@ from models import (
     Vote,
     utc_now,
     ActionCardInstance,
+    GameEventCard,
+    GameRoomCard,
+    WorldCardProposal,
+    WorldCardVote,
 )
 from schemas import (
     CastVoteRequest,
@@ -30,7 +34,11 @@ from schemas import (
     VotingResultRead,
     RevealVotingResultsRequest,
     StartVotingRequest,
-    PlayerActionCardRead
+    PlayerActionCardRead,
+    WorldCardVoteRequest,
+    WorldCardProposalRead,
+    WorldCardOptionRead,
+    OpenedWorldCardRead,
 )
 from services.game_logic import (
     CHARACTER_FIELD_DEFINITIONS,
@@ -188,6 +196,167 @@ def _game_room_is_closed(
             ActionLog.action == "game_room_closed",
         ).limit(1)
     ) is not None
+
+
+def _get_pending_world_card_proposal(
+    db: Session,
+    game_id: int,
+) -> WorldCardProposal | None:
+    return db.scalar(
+        select(WorldCardProposal).where(
+            WorldCardProposal.game_id == game_id,
+            WorldCardProposal.status == "pending",
+        ).order_by(WorldCardProposal.id.desc())
+    )
+
+
+def _get_world_card_model(card_type: str):
+    return GameEventCard if card_type == "event" else GameRoomCard
+
+
+def _create_world_card_proposal(
+    db: Session,
+    game: Game,
+    players: list[Player],
+):
+    eliminated_players = [
+        player
+        for player in players
+        if not player.is_host and player.is_eliminated
+    ]
+
+    # Голосовать некому.
+    if not eliminated_players:
+        return None
+
+    # Первый выбор относится ко второму раунду:
+    # 2 — событие, 3 — помещение, 4 — событие и т.д.
+    if game.current_round < 2:
+        return None
+
+    card_type = (
+        "event"
+        if game.current_round % 2 == 0
+        else "room"
+    )
+
+    model = _get_world_card_model(card_type)
+
+    opened_ids = set(
+        db.scalars(
+            select(WorldCardProposal.chosen_card_id).where(
+                WorldCardProposal.game_id == game.id,
+                WorldCardProposal.card_type == card_type,
+                WorldCardProposal.status == "resolved",
+                WorldCardProposal.chosen_card_id.is_not(None),
+            )
+        ).all()
+    )
+
+    deck_cards = db.scalars(
+        select(model).where(model.game_id == game.id)
+    ).all()
+
+    available_cards = [
+        card
+        for card in deck_cards
+        if card.id not in opened_ids
+    ]
+
+    # Для голосования нужны ровно два доступных варианта или больше.
+    if len(available_cards) < 2:
+        return None
+
+    candidates = random.sample(available_cards, 2)
+
+    proposal = WorldCardProposal(
+        game_id=game.id,
+        target_round=game.current_round,
+        card_type=card_type,
+        candidate_card_ids=[
+            card.id for card in candidates
+        ],
+        status="pending",
+    )
+
+    db.add(proposal)
+    db.flush()
+
+    return proposal
+
+
+def _get_opened_world_cards(
+    db: Session,
+    game_id: int,
+) -> list[OpenedWorldCardRead]:
+    proposals = db.scalars(
+        select(WorldCardProposal)
+        .where(
+            WorldCardProposal.game_id == game_id,
+            WorldCardProposal.status == "resolved",
+            WorldCardProposal.chosen_card_id.is_not(None),
+        )
+        .order_by(
+            WorldCardProposal.target_round,
+            WorldCardProposal.id,
+        )
+    ).all()
+
+    event_ids = [
+        item.chosen_card_id
+        for item in proposals
+        if item.card_type == "event"
+    ]
+
+    room_ids = [
+        item.chosen_card_id
+        for item in proposals
+        if item.card_type == "room"
+    ]
+
+    events_by_id = {
+        card.id: card
+        for card in db.scalars(
+            select(GameEventCard).where(
+                GameEventCard.game_id == game_id,
+                GameEventCard.id.in_(event_ids),
+            )
+        ).all()
+    } if event_ids else {}
+
+    rooms_by_id = {
+        card.id: card
+        for card in db.scalars(
+            select(GameRoomCard).where(
+                GameRoomCard.game_id == game_id,
+                GameRoomCard.id.in_(room_ids),
+            )
+        ).all()
+    } if room_ids else {}
+
+    result = []
+
+    for proposal in proposals:
+        card = (
+            events_by_id.get(proposal.chosen_card_id)
+            if proposal.card_type == "event"
+            else rooms_by_id.get(proposal.chosen_card_id)
+        )
+
+        if card is None:
+            continue
+
+        result.append(
+            OpenedWorldCardRead(
+                id=card.id,
+                card_type=proposal.card_type,
+                title=card.title,
+                description=card.description,
+                opened_round=proposal.target_round,
+            )
+        )
+
+    return result
 
 
 @router.post(
@@ -714,6 +883,12 @@ def reveal_category(
                 detail="Сейчас нельзя раскрывать характеристики",
             )
 
+        if _get_pending_world_card_proposal(db, game.id):
+            raise HTTPException(
+                409,
+                "Сначала выбывшие должны выбрать следующую карту",
+            )
+
         players = db.scalars(
             select(Player)
             .where(Player.game_id == game.id)
@@ -765,8 +940,7 @@ def reveal_category(
             raise HTTPException(
                 status_code=409,
                 detail=(
-                    "В этом раунде необходимо раскрыть категорию, "
-                    "указанную в эффекте ActionCard"
+                    "В этом раунде необходимо раскрыть категорию, указанную в эффекте ActionCard"
                 ),
             )
 
@@ -854,6 +1028,12 @@ def start_voting(
 
         if game.status != "active" or game.current_phase != "reveal":
             raise HTTPException(409, "Сейчас нельзя начать голосование")
+
+        if _get_pending_world_card_proposal(db, game.id):
+            raise HTTPException(
+                409,
+                "Сначала выбывшие должны выбрать следующую карту",
+            )
 
         players = db.scalars(
             select(Player)
@@ -1523,6 +1703,16 @@ def resolve_voting(
                 game.current_round += 1
                 game.current_phase = "reveal"
 
+        if (
+            game.status == "active"
+            and game.current_phase == "reveal"
+        ):
+            _create_world_card_proposal(
+                db,
+                game,
+                players,
+            )
+
         expire_round_effects(
             db,
             game.id,
@@ -1530,6 +1720,184 @@ def resolve_voting(
         )
 
         db.commit()
+
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/api/games/world-card-vote",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def cast_world_card_vote(
+    data: WorldCardVoteRequest,
+    db: Session = Depends(get_db),
+):
+    normalized_code = data.code.strip().upper()
+    normalized_name = data.name.strip().casefold()
+
+    with join_lock:
+        game = db.scalar(
+            select(Game).where(Game.code == normalized_code)
+        )
+
+        if game is None:
+            raise HTTPException(404, "Игра не найдена")
+
+        if game.status != "active" or game.current_phase != "reveal":
+            raise HTTPException(
+                409,
+                "Сейчас нельзя голосовать за следующую карту",
+            )
+
+        proposal = _get_pending_world_card_proposal(
+            db,
+            game.id,
+        )
+
+        if proposal is None:
+            raise HTTPException(
+                409,
+                "Сейчас нет открытого выбора карты",
+            )
+
+        players = db.scalars(
+            select(Player).where(Player.game_id == game.id)
+        ).all()
+
+        current_player = next(
+            (
+                player for player in players
+                if player.name.casefold() == normalized_name
+            ),
+            None,
+        )
+
+        if current_player is None:
+            raise HTTPException(404, "Игрок не найден")
+
+        if current_player.is_host or not current_player.is_eliminated:
+            raise HTTPException(
+                403,
+                "Голосовать за карту могут только выбывшие игроки",
+            )
+
+        if data.card_id not in proposal.candidate_card_ids:
+            raise HTTPException(
+                422,
+                "Можно выбрать только один из двух предложенных вариантов",
+            )
+
+        existing_vote = db.scalar(
+            select(WorldCardVote).where(
+                WorldCardVote.proposal_id == proposal.id,
+                WorldCardVote.player_id == current_player.id,
+            )
+        )
+
+        if existing_vote is not None:
+            raise HTTPException(
+                409,
+                "Вы уже проголосовали за следующую карту",
+            )
+
+        db.add(
+            WorldCardVote(
+                proposal_id=proposal.id,
+                player_id=current_player.id,
+                card_id=data.card_id,
+            )
+        )
+
+        try:
+            db.flush()
+
+            eliminated_ids = {
+                player.id
+                for player in players
+                if not player.is_host and player.is_eliminated
+            }
+
+            votes = db.scalars(
+                select(WorldCardVote).where(
+                    WorldCardVote.proposal_id == proposal.id
+                )
+            ).all()
+
+            submitted_ids = {
+                vote.player_id for vote in votes
+            }
+
+            # Результат открывается автоматически после последнего голоса.
+            if eliminated_ids.issubset(submitted_ids):
+                vote_counts = {
+                    card_id: 0
+                    for card_id in proposal.candidate_card_ids
+                }
+
+                for vote in votes:
+                    vote_counts[vote.card_id] += 1
+
+                highest_count = max(vote_counts.values())
+
+                leaders = [
+                    card_id
+                    for card_id, count in vote_counts.items()
+                    if count == highest_count
+                ]
+
+                # При ничьей выбор случайный.
+                chosen_card_id = random.choice(leaders)
+
+                model = _get_world_card_model(
+                    proposal.card_type
+                )
+
+                chosen_card = db.scalar(
+                    select(model).where(
+                        model.id == chosen_card_id,
+                        model.game_id == game.id,
+                    )
+                )
+
+                if chosen_card is None:
+                    raise HTTPException(
+                        409,
+                        "Выбранная карта больше не найдена",
+                    )
+
+                proposal.chosen_card_id = chosen_card_id
+                proposal.status = "resolved"
+                proposal.resolved_at = utc_now()
+
+                db.add(
+                    ActionLog(
+                        game_id=game.id,
+                        actor_player_id=current_player.id,
+                        action="world_card_opened",
+                        details={
+                            "card_type": proposal.card_type,
+                            "card_id": chosen_card.id,
+                            "title": chosen_card.title,
+                            "description": chosen_card.description,
+                            "round": proposal.target_round,
+                            "votes": {
+                                str(card_id): count
+                                for card_id, count in vote_counts.items()
+                            },
+                            "random_tie_break": len(leaders) > 1,
+                        },
+                    )
+                )
+
+            db.commit()
+
+        except IntegrityError as exc:
+            db.rollback()
+
+            raise HTTPException(
+                409,
+                "Вы уже проголосовали за следующую карту",
+            ) from exc
 
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -1862,6 +2230,81 @@ def get_game_state(
         default=None,
     )
 
+    pending_world_proposal = (
+        _get_pending_world_card_proposal(db, game.id)
+    )
+
+    world_card_proposal_read = None
+
+    if pending_world_proposal is not None:
+        eliminated_ids = {
+            player.id
+            for player in regular_players
+            if player.is_eliminated
+        }
+
+        proposal_votes = db.scalars(
+            select(WorldCardVote).where(
+                WorldCardVote.proposal_id
+                == pending_world_proposal.id
+            )
+        ).all()
+
+        voted_ids = {
+            vote.player_id for vote in proposal_votes
+        }
+
+        options = []
+
+        # Названия вариантов доступны только выбывшим.
+        if current_player.is_eliminated and not current_player.is_host:
+            model = _get_world_card_model(
+                pending_world_proposal.card_type
+            )
+
+            cards_by_id = {
+                card.id: card
+                for card in db.scalars(
+                    select(model).where(
+                        model.game_id == game.id,
+                        model.id.in_(
+                            pending_world_proposal.candidate_card_ids
+                        ),
+                    )
+                ).all()
+            }
+
+            options = [
+                WorldCardOptionRead(
+                    id=card_id,
+                    title=cards_by_id[card_id].title,
+                )
+                for card_id in pending_world_proposal.candidate_card_ids
+                if card_id in cards_by_id
+            ]
+
+        world_card_proposal_read = WorldCardProposalRead(
+            id=pending_world_proposal.id,
+            target_round=pending_world_proposal.target_round,
+            card_type=pending_world_proposal.card_type,
+            options=options,
+            votes_submitted=len(voted_ids),
+            votes_required=len(eliminated_ids),
+            current_player_has_voted=(
+                current_player.id in voted_ids
+            ),
+            current_player_can_vote=(
+                not current_player.is_host
+                and current_player.is_eliminated
+                and current_player.id not in voted_ids
+            ),
+        )
+
+    opened_world_cards = _get_opened_world_cards(
+        db,
+        game.id,
+    )
+
     return GameStateRead(
         code=game.code,
         status=game.status,
@@ -1946,6 +2389,9 @@ def get_game_state(
         current_player_forced_reveal_category=(
             current_player_forced_reveal_category
         ),
+
+        world_card_proposal=world_card_proposal_read,
+        opened_world_cards=opened_world_cards,
     )
 
 
