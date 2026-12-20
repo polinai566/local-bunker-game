@@ -16,6 +16,7 @@ from routers.action_cards import router as action_cards_router
 from routers.action_card_templates import router as action_card_templates_router
 from routers.character_cards import router as character_cards_router
 from routers.world_card_templates import router as world_card_templates_router
+from routers.admin import router as admin_router
 
 test_app = FastAPI()
 test_app.include_router(gameplay_router)
@@ -24,6 +25,7 @@ test_app.include_router(action_card_templates_router)
 test_app.include_router(character_cards_router)
 test_app.include_router(games_admin_router)
 test_app.include_router(world_card_templates_router)
+test_app.include_router(admin_router)
 
 
 @pytest.fixture

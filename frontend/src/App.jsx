@@ -33,6 +33,7 @@ function App() {
 
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [clearingCardLibraries, setClearingCardLibraries] = useState(false)
 
   const [activeSection, setActiveSection] = useState('cards')
 
@@ -176,6 +177,55 @@ function App() {
     setAuthStatus('loggedOut')
     setLoginError('Сессия истекла. Войдите снова.')
   }, [])
+
+  async function handleClearCardLibraries() {
+    const confirmed = window.confirm(
+      'Удалить ВСЕ карточки из библиотек персонажей, ' +
+      'особых действий, событий и помещений?\n\n' +
+      'Это действие нельзя отменить. Игровые копии карт ' +
+      'в созданных партиях не удаляются.\n\n' +
+      'Если карточки персонажей используются в существующих ' +
+      'играх, очистка не будет выполнена.',
+    )
+
+    if (!confirmed) return
+
+    setClearingCardLibraries(true)
+    setError('')
+    setNotice('')
+
+    try {
+      const response = await fetch(
+        '/api/admin/clear-card-libraries',
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        },
+      )
+
+      if (response.status === 401) {
+        expireSession()
+        return
+      }
+
+      if (!response.ok) {
+        throw new Error(
+          await getErrorMessage(
+            response,
+            'Не удалось очистить библиотеки карточек.',
+          ),
+        )
+      }
+
+      window.location.reload()
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setClearingCardLibraries(false)
+    }
+  }
 
   async function handleLogout() {
     try {
@@ -509,6 +559,16 @@ async function handleImportCards(event) {
         </nav>
 
         <div className="topbar-actions">
+          <button
+            type="button"
+            className="button button-danger button-small"
+            onClick={handleClearCardLibraries}
+            disabled={clearingCardLibraries}
+          >
+            {clearingCardLibraries
+              ? 'Очистка...'
+              : 'Удалить все карты'}
+          </button>
           <a href="/" className="topbar-link">
             На главную
           </a>
