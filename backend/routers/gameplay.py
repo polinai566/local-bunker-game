@@ -39,6 +39,7 @@ from schemas import (
     WorldCardProposalRead,
     WorldCardOptionRead,
     OpenedWorldCardRead,
+    WorldCardVisibilityRequest,
 )
 from services.game_logic import (
     CHARACTER_FIELD_DEFINITIONS,
@@ -1928,6 +1929,104 @@ def skip_world_card_vote(
 
 
 @router.post(
+    "/api/games/world-card-visibility",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def set_world_card_visibility(
+    data: WorldCardVisibilityRequest,
+    db: Session = Depends(get_db),
+):
+    normalized_code = data.code.strip().upper()
+    normalized_name = data.name.strip().casefold()
+
+    with join_lock:
+        game = db.scalar(
+            select(Game).where(Game.code == normalized_code)
+        )
+
+        if game is None:
+            raise HTTPException(
+                404,
+                "Игра не найдена",
+            )
+
+        if game.status not in {"active", "finished"}:
+            raise HTTPException(
+                409,
+                "Управлять видимостью карт можно только в активной или завершённой игре",
+            )
+
+        if _game_room_is_closed(db, game.id):
+            raise HTTPException(
+                409,
+                "Игровая комната уже закрыта",
+            )
+
+        players = db.scalars(
+            select(Player).where(
+                Player.game_id == game.id
+            )
+        ).all()
+
+        current_player = next(
+            (
+                player
+                for player in players
+                if player.name.casefold() == normalized_name
+            ),
+            None,
+        )
+
+        if current_player is None:
+            raise HTTPException(
+                404,
+                "Игрок не найден",
+            )
+
+        if not current_player.is_host:
+            raise HTTPException(
+                403,
+                "Только ведущий может менять видимость открытых карт",
+            )
+
+        proposal = db.scalar(
+            select(WorldCardProposal).where(
+                WorldCardProposal.game_id == game.id,
+                WorldCardProposal.card_type == data.card_type,
+                WorldCardProposal.status == "resolved",
+                WorldCardProposal.chosen_card_id == data.card_id,
+            )
+        )
+
+        if proposal is None:
+            raise HTTPException(
+                404,
+                "Открытая карта не найдена",
+            )
+
+        proposal.is_hidden = data.is_hidden
+
+        db.add(
+            ActionLog(
+                game_id=game.id,
+                actor_player_id=current_player.id,
+                action="world_card_visibility_changed",
+                details={
+                    "card_type": data.card_type,
+                    "card_id": data.card_id,
+                    "is_hidden": data.is_hidden,
+                },
+            )
+        )
+
+        db.commit()
+
+    return Response(
+        status_code=status.HTTP_204_NO_CONTENT
+    )
+
+
+@router.post(
     "/api/games/close-room",
     status_code=status.HTTP_204_NO_CONTENT,
 )
@@ -2328,6 +2427,7 @@ def get_game_state(
     opened_world_cards = get_opened_world_cards(
         db,
         game.id,
+        include_hidden=current_player.is_host,
     )
 
     return GameStateRead(
@@ -2338,6 +2438,7 @@ def get_game_state(
         current_round=game.current_round,
         num_players=game.num_players,
         joined_players_count=len(regular_players),
+        bunker_capacity=max(1, game.end_threshold),
         all_players_revealed=all_players_revealed,
 
         players=[

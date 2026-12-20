@@ -1,7 +1,8 @@
 import {
   GamePanel,
   ApocalypseDetails,
-  ActionError
+  ActionError,
+  BunkerStatus,
 } from './GameShared.jsx'
 import WorldCardHistory from './WorldCardHistory.jsx'
 
@@ -52,6 +53,8 @@ export default function FinishedScreen({
   lobby,
   onLeaveGame,
   gameActionError,
+  onToggleWorldCardVisibility,
+  updatingWorldCardKey,
 }) {
   const survivors = lobby.players.filter(
     (player) => !player.is_eliminated,
@@ -69,10 +72,18 @@ export default function FinishedScreen({
         <p className="muted">
           Код игры: {lobby.code}
         </p>
+
+        <BunkerStatus lobby={lobby} />
       </div>
 
       <ApocalypseDetails text={lobby.apocalypse_text} />
-      <WorldCardHistory cards={lobby.opened_world_cards || []} />
+
+      <WorldCardHistory
+        cards={lobby.opened_world_cards || []}
+        isHost={lobby.current_player_is_host}
+        onToggleVisibility={onToggleWorldCardVisibility}
+        updatingCardKey={updatingWorldCardKey}
+      />
       <ActionError message={gameActionError} />
 
       <section>

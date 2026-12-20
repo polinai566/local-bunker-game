@@ -37,6 +37,20 @@ def get_state(client, player_name):
     return response.json()
 
 
+def test_game_state_includes_bunker_capacity(
+    client,
+    make_game,
+):
+    game, host, players = make_game()
+
+    state = get_state(client, "Ведущий")
+
+    assert state["bunker_capacity"] == max(
+        1,
+        game.end_threshold,
+    )
+
+
 def test_voting_results_are_hidden_from_players(
     client, db_session, make_game
 ):

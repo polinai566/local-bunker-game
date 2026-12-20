@@ -167,20 +167,26 @@ def _build_revealed_fields(
 def get_opened_world_cards(
     db: Session,
     game_id: int,
+    include_hidden: bool = True,
 ) -> list[OpenedWorldCardRead]:
     """
     Возвращает карты событий и помещений,
     которые действительно были открыты в партии.
     """
 
-    proposals = db.scalars(
-        select(WorldCardProposal)
-        .where(
-            WorldCardProposal.game_id == game_id,
-            WorldCardProposal.status == "resolved",
-            WorldCardProposal.chosen_card_id.is_not(None),
+    query = select(WorldCardProposal).where(
+        WorldCardProposal.game_id == game_id,
+        WorldCardProposal.status == "resolved",
+        WorldCardProposal.chosen_card_id.is_not(None),
+    )
+
+    if not include_hidden:
+        query = query.where(
+            WorldCardProposal.is_hidden.is_(False)
         )
-        .order_by(
+
+    proposals = db.scalars(
+        query.order_by(
             WorldCardProposal.target_round,
             WorldCardProposal.id,
         )
@@ -237,6 +243,7 @@ def get_opened_world_cards(
                 title=card.title,
                 description=card.description,
                 opened_round=proposal.target_round,
+                is_hidden=proposal.is_hidden,
             )
         )
 

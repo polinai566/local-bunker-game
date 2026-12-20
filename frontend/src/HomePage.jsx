@@ -52,6 +52,7 @@ function HomePage() {
   const [tieBreakPlayerId, setTieBreakPlayerId] = useState('')
 
   const [skippingWorldCardVote, setSkippingWorldCardVote] = useState(false)
+    const [updatingWorldCardKey, setUpdatingWorldCardKey] = useState(null)
 
   function returnToJoinScreen() {
     sessionStorage.removeItem(PLAYER_SESSION_KEY)
@@ -846,6 +847,71 @@ function HomePage() {
     }
   }
 
+  async function handleToggleWorldCardVisibility(card) {
+    if (
+      !lobby?.current_player_is_host ||
+      !card ||
+      updatingWorldCardKey !== null
+    ) {
+      return
+    }
+
+    const cardKey = `${card.card_type}-${card.id}`
+
+    setUpdatingWorldCardKey(cardKey)
+    setGameActionError('')
+
+    try {
+      const response = await fetch('/api/games/world-card-visibility', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          code: lobby.code,
+          name: lobby.current_player_name,
+          card_type: card.card_type,
+          card_id: card.id,
+          is_hidden: !card.is_hidden,
+        }),
+      })
+
+      if (!response.ok) {
+        throw new Error(
+          await getErrorMessage(
+            response,
+            'Не удалось изменить видимость карты',
+          ),
+        )
+      }
+
+      const params = new URLSearchParams({
+        code: lobby.code,
+        player_name: lobby.current_player_name,
+      })
+
+      const stateResponse = await fetch(
+        `/api/games/state?${params.toString()}`,
+      )
+
+      if (!stateResponse.ok) {
+        throw new Error(
+          await getErrorMessage(
+            stateResponse,
+            'Не удалось обновить состояние игры',
+          ),
+        )
+      }
+
+      setLobby(await stateResponse.json())
+      setConnectionError('')
+    } catch (err) {
+      setGameActionError(err.message)
+    } finally {
+      setUpdatingWorldCardKey(null)
+    }
+  }
+
   async function handleActivateActionCard(payload) {
     if (!lobby || lobby.current_player_is_host) {
       return false
@@ -1069,6 +1135,8 @@ function HomePage() {
           skipping={skippingWorldCardVote}
           onVote={handleWorldCardVote}
           onSkip={handleSkipWorldCardVoting}
+          onToggleWorldCardVisibility={handleToggleWorldCardVisibility}
+          updatingWorldCardKey={updatingWorldCardKey}
         />
       ) : lobby?.current_phase === 'lobby' ? (
         <LobbyScreen
@@ -1111,6 +1179,8 @@ function HomePage() {
           onRevealCategory={handleRevealCategory}
           onStartVoting={handleStartVoting}
           actionCardSummary={actionCardSummary}
+          onToggleWorldCardVisibility={handleToggleWorldCardVisibility}
+          updatingWorldCardKey={updatingWorldCardKey}
         />
       ) : lobby?.current_phase === 'voting' ? (
         <VotingScreen
@@ -1136,12 +1206,16 @@ function HomePage() {
           onCastVote={handleCastVote}
           onResolveVoting={handleResolveVoting}
           actionCardSummary={actionCardSummary}
+          onToggleWorldCardVisibility={handleToggleWorldCardVisibility}
+          updatingWorldCardKey={updatingWorldCardKey}
         />
       ) : lobby?.current_phase === 'finished' || lobby?.status === 'finished' ? (
         <FinishedScreen
           lobby={lobby}
           onLeaveGame={handleLeaveFinishedGame}
           gameActionError={gameActionError}
+          onToggleWorldCardVisibility={handleToggleWorldCardVisibility}
+          updatingWorldCardKey={updatingWorldCardKey}
         />
       ) : lobby ? (
         <UnknownPhaseScreen

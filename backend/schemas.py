@@ -225,6 +225,12 @@ class WorldCardVoteRequest(GameJoinRequest):
     card_id: PositiveInt
 
 
+class WorldCardVisibilityRequest(GameJoinRequest):
+    card_type: Literal["event", "room"]
+    card_id: PositiveInt
+    is_hidden: bool
+
+
 class WorldCardOptionRead(BaseModel):
     id: int
     title: str
@@ -252,6 +258,7 @@ class OpenedWorldCardRead(BaseModel):
     title: str
     description: str
     opened_round: int
+    is_hidden: bool = False
 
 
 class GameStateRead(GameLobbyRead):
@@ -259,6 +266,7 @@ class GameStateRead(GameLobbyRead):
     room_closed: bool = False
     current_phase: str
     current_round: int
+    bunker_capacity: int = 1
     apocalypse_text: str | None = None
     all_players_revealed: bool = False
 

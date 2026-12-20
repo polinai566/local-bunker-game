@@ -5,6 +5,7 @@ from models import (
     Vote,
 )
 
+from services.game_logic import get_opened_world_cards
 
 def get_state(client, player_name):
     response = client.get(
@@ -392,3 +393,101 @@ def test_force_finishing_game_clears_pending_world_card_vote(
 
     assert saved_proposal.status == "resolved"
     assert saved_proposal.chosen_card_id is None
+
+
+def test_host_can_hide_and_unhide_opened_world_card(
+    client,
+    db_session,
+    make_game,
+):
+    game, host, players = make_game()
+    add_world_cards(db_session, game)
+
+    prepare_voting_result(
+        client,
+        db_session,
+        game,
+        players,
+    )
+
+    proposal = get_state(
+        client,
+        "Анна",
+    )["world_card_proposal"]
+
+    chosen_option = proposal["options"][0]
+
+    response = client.post(
+        "/api/games/world-card-vote",
+        json={
+            "code": "TEST01",
+            "name": "Анна",
+            "card_id": chosen_option["id"],
+        },
+    )
+
+    assert response.status_code == 204
+
+    host_state = get_state(client, "Ведущий")
+    opened_card = host_state["opened_world_cards"][0]
+
+    forbidden = client.post(
+        "/api/games/world-card-visibility",
+        json={
+            "code": "TEST01",
+            "name": "Борис",
+            "card_type": opened_card["card_type"],
+            "card_id": opened_card["id"],
+            "is_hidden": True,
+        },
+    )
+
+    assert forbidden.status_code == 403
+
+    hidden = client.post(
+        "/api/games/world-card-visibility",
+        json={
+            "code": "TEST01",
+            "name": "Ведущий",
+            "card_type": opened_card["card_type"],
+            "card_id": opened_card["id"],
+            "is_hidden": True,
+        },
+    )
+
+    assert hidden.status_code == 204
+
+    host_state = get_state(client, "Ведущий")
+
+    assert host_state["opened_world_cards"][0]["is_hidden"] is True
+
+    # Скрытая карта остаётся в данных партии.
+    assert len(
+        get_opened_world_cards(db_session, game.id)
+    ) == 1
+
+    player_state = get_state(client, "Борис")
+
+    assert player_state["opened_world_cards"] == []
+
+    shown = client.post(
+        "/api/games/world-card-visibility",
+        json={
+            "code": "TEST01",
+            "name": "Ведущий",
+            "card_type": opened_card["card_type"],
+            "card_id": opened_card["id"],
+            "is_hidden": False,
+        },
+    )
+
+    assert shown.status_code == 204
+
+    player_state = get_state(client, "Борис")
+
+    assert len(player_state["opened_world_cards"]) == 1
+
+    assert (
+        player_state["opened_world_cards"][0]["is_hidden"]
+        is False
+    )

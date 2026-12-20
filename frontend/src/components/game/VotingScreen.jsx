@@ -55,6 +55,8 @@ export default function VotingScreen({
   submittingVote,
   onCastVote,
   onResolveVoting,
+  onToggleWorldCardVisibility,
+  updatingWorldCardKey,
 }) {
   const resultsRevealed = lobby.voting_results_revealed
 
@@ -67,7 +69,13 @@ export default function VotingScreen({
       />
 
       <ApocalypseDetails text={lobby.apocalypse_text} />
-      <WorldCardHistory cards={lobby.opened_world_cards || []} />
+
+      <WorldCardHistory
+        cards={lobby.opened_world_cards || []}
+        isHost={lobby.current_player_is_host}
+        onToggleVisibility={onToggleWorldCardVisibility}
+        updatingCardKey={updatingWorldCardKey}
+      />
 
       {lobby.current_player_is_host ? (
         <section>

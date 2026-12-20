@@ -20,6 +20,8 @@ export default function WorldCardVoteScreen({
   skipping,
   onVote,
   onSkip,
+  onToggleWorldCardVisibility,
+  updatingWorldCardKey,
 }) {
   const proposal = lobby.world_card_proposal
   const [selectedCardId, setSelectedCardId] = useState('')
@@ -130,7 +132,12 @@ export default function WorldCardVoteScreen({
 
       <EliminatedPlayers players={lobby.players} />
 
-      <WorldCardHistory cards={lobby.opened_world_cards || []} />
+      <WorldCardHistory
+        cards={lobby.opened_world_cards || []}
+        isHost={lobby.current_player_is_host}
+        onToggleVisibility={onToggleWorldCardVisibility}
+        updatingCardKey={updatingWorldCardKey}
+      />
     </GamePanel>
   )
 }
