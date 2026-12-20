@@ -6,6 +6,7 @@ import {
   ActionError,
   EliminatedPlayers,
   CharacterCardFields,
+  CharacterCardDetails,
 } from './GameShared.jsx'
 import WorldCardHistory from './WorldCardHistory.jsx'
 

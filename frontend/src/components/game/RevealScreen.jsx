@@ -23,7 +23,13 @@ export default function RevealScreen({
   onRevealCategory,
   onStartVoting,
   actionCardSummary,
+  onToggleWorldCardVisibility,
+  updatingWorldCardKey,
 }) {
+  const sortedPlayers = [...lobby.players].sort(
+    (a, b) => Number(a.is_eliminated) - Number(b.is_eliminated),
+  )
+
   return (
     <GamePanel>
       <GamePhaseHeader
@@ -33,7 +39,13 @@ export default function RevealScreen({
       />
 
       <ApocalypseDetails text={lobby.apocalypse_text} />
-      <WorldCardHistory cards={lobby.opened_world_cards || []} />
+
+      <WorldCardHistory
+        cards={lobby.opened_world_cards || []}
+        isHost={lobby.current_player_is_host}
+        onToggleVisibility={onToggleWorldCardVisibility}
+        updatingCardKey={updatingWorldCardKey}
+      />
 
       {lobby.last_eliminated_player_name && (
         <div className="lobby-waiting">
@@ -100,50 +112,51 @@ export default function RevealScreen({
             </div>
           </section>
 
-      {lobby.all_players_revealed ? (
-        <>
-          <div className="lobby-waiting">
-            Все живые игроки готовы. Можно начинать голосование.
-          </div>
-      
-          <button
-            type="button"
-            className="button button-primary button-full"
-            onClick={() => onStartVoting(false)}
-            disabled={startingVoting}
-          >
-            Перейти к голосованию
-          </button>
-        </>
-      ) : (
-        <>
-          <div className="lobby-waiting">
-            Ещё не раскрыли характеристику:
-      
-            {lobby.players
-              .filter(
-                (player) =>
-                  !player.is_eliminated &&
-                  !player.has_revealed_this_round
-              )
-              .map((player) => player.name)
-              .join(', ')}
-          </div>
-            
-          <button
-            type="button"
-            className="button button-secondary button-full"
-            onClick={() => onStartVoting(true)}
-            disabled={startingVoting}
-          >
-            Продолжить без всех раскрытий
-          </button>
-        </>
-      )}
+          {lobby.all_players_revealed ? (
+            <>
+              <div className="lobby-waiting">
+                Все живые игроки готовы. Можно начинать голосование.
+              </div>
+
+              <button
+                type="button"
+                className="button button-primary button-full"
+                onClick={() => onStartVoting(false)}
+                disabled={startingVoting}
+              >
+                Перейти к голосованию
+              </button>
+            </>
+          ) : (
+            <>
+              <div className="lobby-waiting">
+                Ещё не раскрыли характеристику:
+
+                {lobby.players
+                  .filter(
+                    (player) =>
+                      !player.is_eliminated &&
+                      !player.has_revealed_this_round
+                  )
+                  .map((player) => player.name)
+                  .join(', ')}
+              </div>
+
+              <button
+                type="button"
+                className="button button-secondary button-full"
+                onClick={() => onStartVoting(true)}
+                disabled={startingVoting}
+              >
+                Продолжить без всех раскрытий
+              </button>
+            </>
+          )}
         </>
       ) : currentPlayerIsEliminated ? (
         <div className="lobby-waiting">
-          Вы выбыли из игры. Вы можете наблюдать за действиями оставшимихся участников.
+          Вы выбыли из игры. Вы можете наблюдать за действиями
+          оставшихся участников.
         </div>
       ) : (
         <>
@@ -220,14 +233,20 @@ export default function RevealScreen({
         <h2>Открытые характеристики участников</h2>
 
         <div className="card-list">
-          {lobby.players.map((player) => (
-            <details className="character-card" key={player.name}>
+          {sortedPlayers.map((player) => (
+            <details
+              className={`character-card ${
+                player.is_eliminated ? 'is-eliminated' : ''
+              }`}
+              key={player.id}
+            >
               <summary>
                 <span className="card-summary-title">
                   {player.name}
                 </span>
 
                 <span className="card-id">
+                  {player.is_eliminated ? 'Выбыл · ' : ''}
                   {player.revealed_fields.length} раскрыто
                 </span>
               </summary>

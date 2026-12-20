@@ -1,0 +1,534 @@
+diff --git a/backend/models.py b/backend/models.py
+--- a/backend/models.py
++++ b/backend/models.py
+@@ -450,6 +450,11 @@ class WorldCardProposal(Base):
+     chosen_card_id: Mapped[int | None] = mapped_column(
+         Integer,
+         nullable=True,
+     )
++
++    is_hidden: Mapped[bool] = mapped_column(
++        Boolean,
++        nullable=False,
++        default=False,
++    )
+ 
+     status: Mapped[str] = mapped_column(
+         String(20),
+         nullable=False,
+diff --git a/backend/schemas.py b/backend/schemas.py
+--- a/backend/schemas.py
++++ b/backend/schemas.py
+@@ -176,6 +176,12 @@ class WorldCardVoteRequest(GameJoinRequest):
+     card_id: PositiveInt
+ 
+ 
++class WorldCardVisibilityRequest(GameJoinRequest):
++    card_type: Literal["event", "room"]
++    card_id: PositiveInt
++    is_hidden: bool
++
++
+ class WorldCardOptionRead(BaseModel):
+     id: int
+     title: str
+@@ -202,6 +208,7 @@ class OpenedWorldCardRead(BaseModel):
+     title: str
+     description: str
+     opened_round: int
++    is_hidden: bool = False
+ 
+ 
+ class GameStateRead(GameLobbyRead):
+@@ -239,6 +246,7 @@ class GameStateRead(GameLobbyRead):
+     )
+ 
+     action_card_reserve_count: int = 0
++    bunker_capacity: int = 1
+ 
+     last_eliminated_player_name: str | None = None
+     ending_text: str | None = None
+diff --git a/backend/services/game_logic.py b/backend/services/game_logic.py
+--- a/backend/services/game_logic.py
++++ b/backend/services/game_logic.py
+@@ -112,7 +112,8 @@ def get_opened_world_cards(
+     db: Session,
+     game_id: int,
++    include_hidden: bool = True,
+ ) -> list[OpenedWorldCardRead]:
+@@ -121,15 +122,20 @@ def get_opened_world_cards(
+     которые действительно были открыты в партии.
+     """
+ 
+-    proposals = db.scalars(
+-        select(WorldCardProposal)
+-        .where(
+-            WorldCardProposal.game_id == game_id,
+-            WorldCardProposal.status == "resolved",
+-            WorldCardProposal.chosen_card_id.is_not(None),
+-        )
+-        .order_by(
+-            WorldCardProposal.target_round,
+-            WorldCardProposal.id,
+-        )
+-    ).all()
++    query = select(WorldCardProposal).where(
++        WorldCardProposal.game_id == game_id,
++        WorldCardProposal.status == "resolved",
++        WorldCardProposal.chosen_card_id.is_not(None),
++    )
++
++    if not include_hidden:
++        query = query.where(
++            WorldCardProposal.is_hidden.is_(False)
++        )
++
++    proposals = db.scalars(
++        query.order_by(
++            WorldCardProposal.target_round,
++            WorldCardProposal.id,
++        )
++    ).all()
+@@ -176,6 +182,7 @@ def get_opened_world_cards(
+                 title=card.title,
+                 description=card.description,
+                 opened_round=proposal.target_round,
++                is_hidden=proposal.is_hidden,
+             )
+         )
+ 
+diff --git a/backend/routers/gameplay.py b/backend/routers/gameplay.py
+--- a/backend/routers/gameplay.py
++++ b/backend/routers/gameplay.py
+@@ -29,6 +29,7 @@ from schemas import (
+     WorldCardProposalRead,
+     WorldCardOptionRead,
+     OpenedWorldCardRead,
++    WorldCardVisibilityRequest,
+ )
+@@ -2237,6 +2238,88 @@ def skip_world_card_vote(
+     return Response(
+         status_code=status.HTTP_204_NO_CONTENT
+     )
+ 
+ 
++@router.post(
++    "/api/games/world-card-visibility",
++    status_code=status.HTTP_204_NO_CONTENT,
++)
++def set_world_card_visibility(
++    data: WorldCardVisibilityRequest,
++    db: Session = Depends(get_db),
++):
++    normalized_code = data.code.strip().upper()
++    normalized_name = data.name.strip().casefold()
++
++    with join_lock:
++        game = db.scalar(
++            select(Game).where(Game.code == normalized_code)
++        )
++
++        if game is None:
++            raise HTTPException(404, "Игра не найдена")
++
++        if game.status not in {"active", "finished"}:
++            raise HTTPException(
++                409,
++                "Управлять видимостью карт можно только в активной или завершённой игре",
++            )
++
++        if _game_room_is_closed(db, game.id):
++            raise HTTPException(
++                409,
++                "Игровая комната уже закрыта",
++            )
++
++        current_player = db.scalar(
++            select(Player).where(
++                Player.game_id == game.id,
++                Player.name.ilike(data.name.strip()),
++            )
++        )
++
++        if current_player is None:
++            raise HTTPException(404, "Игрок не найден")
++
++        if not current_player.is_host:
++            raise HTTPException(
++                403,
++                "Только ведущий может менять видимость открытых карт",
++            )
++
++        proposal = db.scalar(
++            select(WorldCardProposal).where(
++                WorldCardProposal.game_id == game.id,
++                WorldCardProposal.card_type == data.card_type,
++                WorldCardProposal.status == "resolved",
++                WorldCardProposal.chosen_card_id == data.card_id,
++            )
++        )
++
++        if proposal is None:
++            raise HTTPException(
++                404,
++                "Открытая карта не найдена",
++            )
++
++        proposal.is_hidden = data.is_hidden
++
++        db.add(
++            ActionLog(
++                game_id=game.id,
++                actor_player_id=current_player.id,
++                action="world_card_visibility_changed",
++                details={
++                    "card_type": data.card_type,
++                    "card_id": data.card_id,
++                    "is_hidden": data.is_hidden,
++                },
++            )
++        )
++
++        db.commit()
++
++    return Response(status_code=status.HTTP_204_NO_CONTENT)
++
++
+ @router.post(
+     "/api/games/close-room",
+     status_code=status.HTTP_204_NO_CONTENT,
+@@ -2490,8 +2573,9 @@ def get_game_state(
+     opened_world_cards = get_opened_world_cards(
+         db,
+         game.id,
++        include_hidden=current_player.is_host,
+     )
+ 
+     return GameStateRead(
+@@ -2500,6 +2584,7 @@ def get_game_state(
+         current_round=game.current_round,
+         num_players=game.num_players,
+         joined_players_count=len(regular_players),
++        bunker_capacity=max(1, game.end_threshold),
+         all_players_revealed=all_players_revealed,
+ 
+         players=[
+diff --git a/frontend/src/HomePage.jsx b/frontend/src/HomePage.jsx
+--- a/frontend/src/HomePage.jsx
++++ b/frontend/src/HomePage.jsx
+@@ -31,6 +31,7 @@ function HomePage() {
+   const [skippingWorldCardVote, setSkippingWorldCardVote] = useState(false)
++  const [updatingWorldCardKey, setUpdatingWorldCardKey] = useState('')
+ 
+   function returnToJoinScreen() {
+@@ -505,6 +506,64 @@ function HomePage() {
+     }
+   }
+ 
++  async function handleToggleWorldCardVisibility(card) {
++    if (
++      !lobby?.current_player_is_host ||
++      !card ||
++      updatingWorldCardKey
++    ) {
++      return
++    }
++
++    const cardKey = `${card.card_type}-${card.id}`
++    setUpdatingWorldCardKey(cardKey)
++    setGameActionError('')
++
++    try {
++      const response = await fetch('/api/games/world-card-visibility', {
++        method: 'POST',
++        headers: {
++          'Content-Type': 'application/json',
++        },
++        body: JSON.stringify({
++          code: lobby.code,
++          name: lobby.current_player_name,
++          card_type: card.card_type,
++          card_id: card.id,
++          is_hidden: !card.is_hidden,
++        }),
++      })
++
++      if (!response.ok) {
++        throw new Error(
++          await getErrorMessage(
++            response,
++            'Не удалось изменить видимость карты',
++          ),
++        )
++      }
++
++      const params = new URLSearchParams({
++        code: lobby.code,
++        player_name: lobby.current_player_name,
++      })
++
++      const stateResponse = await fetch(
++        `/api/games/state?${params.toString()}`,
++      )
++
++      if (!stateResponse.ok) {
++        throw new Error(
++          await getErrorMessage(
++            stateResponse,
++            'Видимость изменена, но не удалось обновить состояние игры',
++          ),
++        )
++      }
++
++      setLobby(await stateResponse.json())
++      setConnectionError('')
++    } catch (err) {
++      setGameActionError(err.message)
++    } finally {
++      setUpdatingWorldCardKey('')
++    }
++  }
++
+   async function handleActivateActionCard(payload) {
+@@ -690,6 +749,8 @@ function HomePage() {
+           skipping={skippingWorldCardVote}
+           onVote={handleWorldCardVote}
+           onSkip={handleSkipWorldCardVoting}
++          onToggleWorldCardVisibility={handleToggleWorldCardVisibility}
++          updatingWorldCardKey={updatingWorldCardKey}
+         />
+@@ -727,6 +788,8 @@ function HomePage() {
+           onRevealCategory={handleRevealCategory}
+           onStartVoting={handleStartVoting}
+           actionCardSummary={actionCardSummary}
++          onToggleWorldCardVisibility={handleToggleWorldCardVisibility}
++          updatingWorldCardKey={updatingWorldCardKey}
+         />
+@@ -752,6 +815,8 @@ function HomePage() {
+           onCastVote={handleCastVote}
+           onResolveVoting={handleResolveVoting}
+           actionCardSummary={actionCardSummary}
++          onToggleWorldCardVisibility={handleToggleWorldCardVisibility}
++          updatingWorldCardKey={updatingWorldCardKey}
+         />
+@@ -762,6 +827,8 @@ function HomePage() {
+           lobby={lobby}
+           onLeaveGame={handleLeaveFinishedGame}
+           gameActionError={gameActionError}
++          onToggleWorldCardVisibility={handleToggleWorldCardVisibility}
++          updatingWorldCardKey={updatingWorldCardKey}
+         />
+ 
+diff --git a/frontend/src/components/game/VotingScreen.jsx b/frontend/src/components/game/VotingScreen.jsx
+--- a/frontend/src/components/game/VotingScreen.jsx
++++ b/frontend/src/components/game/VotingScreen.jsx
+@@ -42,6 +42,8 @@ export default function VotingScreen({
+   submittingVote,
+   onCastVote,
+   onResolveVoting,
++  onToggleWorldCardVisibility,
++  updatingWorldCardKey,
+ }) {
+@@ -54,7 +56,12 @@ export default function VotingScreen({
+       />
+ 
+       <ApocalypseDetails text={lobby.apocalypse_text} />
+-      <WorldCardHistory cards={lobby.opened_world_cards || []} />
++      <WorldCardHistory
++        cards={lobby.opened_world_cards || []}
++        isHost={lobby.current_player_is_host}
++        onToggleVisibility={onToggleWorldCardVisibility}
++        updatingKey={updatingWorldCardKey}
++      />
+ 
+       {lobby.current_player_is_host ? (
+diff --git a/frontend/src/components/game/WorldCardVoteScreen.jsx b/frontend/src/components/game/WorldCardVoteScreen.jsx
+--- a/frontend/src/components/game/WorldCardVoteScreen.jsx
++++ b/frontend/src/components/game/WorldCardVoteScreen.jsx
+@@ -17,6 +17,8 @@ export default function WorldCardVoteScreen({
+   skipping,
+   onVote,
+   onSkip,
++  onToggleWorldCardVisibility,
++  updatingWorldCardKey,
+ }) {
+@@ -110,7 +112,12 @@ export default function WorldCardVoteScreen({
+ 
+       <EliminatedPlayers players={lobby.players} />
+ 
+-      <WorldCardHistory cards={lobby.opened_world_cards || []} />
++      <WorldCardHistory
++        cards={lobby.opened_world_cards || []}
++        isHost={lobby.current_player_is_host}
++        onToggleVisibility={onToggleWorldCardVisibility}
++        updatingKey={updatingWorldCardKey}
++      />
+     </GamePanel>
+   )
+ }
+diff --git a/frontend/src/components/game/FinishedScreen.jsx b/frontend/src/components/game/FinishedScreen.jsx
+--- a/frontend/src/components/game/FinishedScreen.jsx
++++ b/frontend/src/components/game/FinishedScreen.jsx
+@@ -1,7 +1,8 @@
+ import {
+   GamePanel,
+   ApocalypseDetails,
+-  ActionError
++  ActionError,
++  BunkerStatus,
+ } from './GameShared.jsx'
+ import WorldCardHistory from './WorldCardHistory.jsx'
+@@ -41,7 +42,9 @@ export default function FinishedScreen({
+   lobby,
+   onLeaveGame,
+   gameActionError,
++  onToggleWorldCardVisibility,
++  updatingWorldCardKey,
+ }) {
+@@ -61,8 +64,17 @@ export default function FinishedScreen({
+         <p className="muted">
+           Код игры: {lobby.code}
+         </p>
++        <BunkerStatus lobby={lobby} />
+       </div>
+ 
+       <ApocalypseDetails text={lobby.apocalypse_text} />
+-      <WorldCardHistory cards={lobby.opened_world_cards || []} />
++      <WorldCardHistory
++        cards={lobby.opened_world_cards || []}
++        isHost={lobby.current_player_is_host}
++        onToggleVisibility={onToggleWorldCardVisibility}
++        updatingKey={updatingWorldCardKey}
++      />
+       <ActionError message={gameActionError} />
+ 
+diff --git a/backend/tests/test_world_card_voting.py b/backend/tests/test_world_card_voting.py
+--- a/backend/tests/test_world_card_voting.py
++++ b/backend/tests/test_world_card_voting.py
+@@ -1,8 +1,9 @@
+ from models import (
+     GameEventCard,
+     GameRoomCard,
+     WorldCardProposal,
+     Vote,
+ )
++from services.game_logic import get_opened_world_cards
+@@ -271,3 +272,89 @@ def test_force_finishing_game_clears_pending_world_card_vote(
+     assert saved_proposal.status == "resolved"
+     assert saved_proposal.chosen_card_id is None
++
++
++def test_host_can_hide_and_unhide_opened_world_card(
++    client,
++    db_session,
++    make_game,
++):
++    game, host, players = make_game()
++    add_world_cards(db_session, game)
++
++    prepare_voting_result(
++        client,
++        db_session,
++        game,
++        players,
++    )
++
++    proposal = get_state(client, "Анна")["world_card_proposal"]
++    chosen_option = proposal["options"][0]
++
++    response = client.post(
++        "/api/games/world-card-vote",
++        json={
++            "code": "TEST01",
++            "name": "Анна",
++            "card_id": chosen_option["id"],
++        },
++    )
++
++    assert response.status_code == 204
++
++    host_state = get_state(client, "Ведущий")
++    opened_card = host_state["opened_world_cards"][0]
++
++    forbidden = client.post(
++        "/api/games/world-card-visibility",
++        json={
++            "code": "TEST01",
++            "name": "Борис",
++            "card_type": opened_card["card_type"],
++            "card_id": opened_card["id"],
++            "is_hidden": True,
++        },
++    )
++    assert forbidden.status_code == 403
++
++    hidden = client.post(
++        "/api/games/world-card-visibility",
++        json={
++            "code": "TEST01",
++            "name": "Ведущий",
++            "card_type": opened_card["card_type"],
++            "card_id": opened_card["id"],
++            "is_hidden": True,
++        },
++    )
++    assert hidden.status_code == 204
++
++    host_state = get_state(client, "Ведущий")
++    assert host_state["opened_world_cards"][0]["is_hidden"] is True
++
++    # По умолчанию бизнес-логика продолжает учитывать скрытые карты.
++    assert len(get_opened_world_cards(db_session, game.id)) == 1
++
++    player_state = get_state(client, "Борис")
++    assert player_state["opened_world_cards"] == []
++
++    shown = client.post(
++        "/api/games/world-card-visibility",
++        json={
++            "code": "TEST01",
++            "name": "Ведущий",
++            "card_type": opened_card["card_type"],
++            "card_id": opened_card["id"],
++            "is_hidden": False,
++        },
++    )
++    assert shown.status_code == 204
++
++    player_state = get_state(client, "Борис")
++    assert len(player_state["opened_world_cards"]) == 1
++    assert player_state["opened_world_cards"][0]["is_hidden"] is False
++
+diff --git a/backend/tests/test_gameplay.py b/backend/tests/test_gameplay.py
+--- a/backend/tests/test_gameplay.py
++++ b/backend/tests/test_gameplay.py
+@@ -1,4 +1,5 @@
+ from sqlalchemy import select, func
++
+ 
+ from models import (
+@@ -41,6 +42,14 @@ def get_state(client, player_name):
+     return response.json()
+ 
+ 
++def test_game_state_includes_bunker_capacity(client, make_game):
++    game, host, players = make_game()
++
++    state = get_state(client, "Ведущий")
++
++    assert state["bunker_capacity"] == max(1, game.end_threshold)
++
++
+ def test_voting_results_are_hidden_from_players(
+     client, db_session, make_game
+ ):
+diff --git a/README.md b/README.md
+--- a/README.md
++++ b/README.md
+@@ -90,1 +90,3 @@
+ При добавлении карты из библиотеки в игру её название и описание копируются в конфигурацию конкретной игры. Редактирование или удаление библиотечного шаблона не изменяет колоду уже созданной игры. Для событий и помещений также предусмотрены отдельные форматы JSON-экспорта и импорта.
++
++После открытия карты ведущий может скрыть её от остальных участников или снова показать. Скрытие влияет только на отображение: карта остаётся открытой в данных партии и продолжает учитываться при вычислении условий концовок. Ведущий по-прежнему видит скрытые карты и может управлять их видимостью.
+@@ -959,1 +959,2 @@
+ | Голосование за мировую карту | `POST /api/games/world-card-vote`, `POST /api/games/skip-world-card-vote` |
++| Управление видимостью открытых мировых карт | `POST /api/games/world-card-visibility` |

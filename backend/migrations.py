@@ -3,9 +3,9 @@ from sqlalchemy import inspect
 
 def run_sqlite_snapshot_migrations(engine):
     """
-    Добавляет nullable JSON-столбцы снимков в существующие SQLite-таблицы.
+    Добавляет недостающие столбцы в существующие SQLite-таблицы.
 
-    Для новых баз столбцы уже будут созданы через metadata.create_all().
+    Для новых баз столбцы создаются через metadata.create_all().
     """
     if engine.dialect.name != "sqlite":
         return
@@ -16,6 +16,9 @@ def run_sqlite_snapshot_migrations(engine):
         },
         "action_card_replacement_cards": {
             "character_card_snapshot": "JSON",
+        },
+        "world_card_proposals": {
+            "is_hidden": "BOOLEAN NOT NULL DEFAULT 0",
         },
     }
 

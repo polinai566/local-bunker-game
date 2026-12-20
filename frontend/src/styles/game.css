@@ -331,6 +331,25 @@ color: #818a84;
   background: #f7f8f6;
 }
 
+/* ELIMINATED CHARACTER CARDS */
+
+.character-card.is-eliminated {
+  background: #f7f8f6;
+  border-color: #e4e8e4;
+}
+
+.character-card.is-eliminated summary {
+  background: #f7f8f6;
+}
+
+.character-card.is-eliminated .card-summary-title {
+  color: #818b84;
+}
+
+.character-card.is-eliminated .card-details {
+  border-top-color: #e8ece8;
+}
+
 .game-ending-text {
 width: 100%;
   min-width: 0;
@@ -405,6 +424,36 @@ margin-top: 12px;
   font-size: 11px;
 }
 
+.world-card-history-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px;
+}
+
+.world-card-history-meta .card-id {
+  margin-left: 0;
+}
+
+.world-card-hidden-label {
+  padding: 3px 7px;
+  color: #7d8580;
+  background: #ecefea;
+  border-radius: 4px;
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.world-card-history-item.is-hidden {
+  background: #f5f6f4;
+  border-color: #dce1dc;
+  border-style: dashed;
+}
+
+.world-card-visibility-button {
+  flex-shrink: 0;
+}
+
 .world-card-history-item h3 {
   margin-bottom: 7px;
   color: #35423b;
@@ -423,6 +472,51 @@ margin-top: 12px;
 @media (max-width: 520px) {
   .world-card-history-item {
     padding: 12px;
+  }
+
+  .world-card-history-heading {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+
+  .world-card-visibility-button {
+    margin-top: 3px;
+  }
+}
+
+/* BUNKER STATUS */
+
+.bunker-status {
+  margin-top: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+
+.bunker-status-item {
+  min-width: 115px;
+  padding: 10px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: #f5f7f4;
+  border: 1px solid #e7eae6;
+  border-radius: 8px;
+}
+
+.bunker-status-item span {
+  color: #7a8280;
+  font-size: 11px;
+}
+
+.bunker-status-item strong {
+  color: #30483e;
+  font-size: 20px;
+}
+
+@media (max-width: 520px) {
+  .bunker-status-item {
+    min-width: 105px;
   }
 }
 

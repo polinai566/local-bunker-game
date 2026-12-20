@@ -10,6 +10,31 @@ export function GamePanel({ children }) {
   )
 }
 
+export function BunkerStatus({ lobby }) {
+  const eliminatedCount = lobby.players.filter(
+    (player) => player.is_eliminated,
+  ).length
+
+  const bunkerCapacity = Math.max(
+    1,
+    Number(lobby.bunker_capacity ?? 1),
+  )
+
+  return (
+    <div className="bunker-status">
+      <div className="bunker-status-item">
+        <span>Выбыло</span>
+        <strong>{eliminatedCount}</strong>
+      </div>
+
+      <div className="bunker-status-item">
+        <span>Мест в бункере</span>
+        <strong>{bunkerCapacity}</strong>
+      </div>
+    </div>
+  )
+}
+
 export function GamePhaseHeader({ lobby, title, subtitle }) {
   return (
     <div className="lobby-heading">
@@ -17,6 +42,8 @@ export function GamePhaseHeader({ lobby, title, subtitle }) {
         <p className="eyebrow">ИГРОВАЯ КОМНАТА</p>
         <h1>{title}</h1>
         <p className="muted">{subtitle}</p>
+
+        <BunkerStatus lobby={lobby} />
       </div>
 
       <div className="lobby-code">
